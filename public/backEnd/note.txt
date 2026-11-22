@@ -1,0 +1,63 @@
+[2026-01-21 16:30:04] local.INFO: Webhook Object: Array(
+    'onsignment_id' => DO21012634C5EX
+    'erchant_order_id' => OTH2101GNWCF
+    'vent' => order.created
+    'pdated_at' => 2026-01-21 16:29:59
+    'timestamp' => 2026-01-21T10:29:59+00:00
+    'store_id' => 84074
+    'delivery_fee' => 60
+)
+
+[2026-01-21 16:47:28] local.INFO: array (
+  'consignment_id' => 'DO210126R22AV9',
+  'merchant_order_id' => 'OTH21011CS53',
+  'event' => 'order.created',
+  'updated_at' => '2026-01-21 16:47:22',
+  'timestamp' => '2026-01-21T10:47:22+00:00',
+  'store_id' => 84074,
+  'delivery_fee' => 110,
+)
+
+[2026-01-21 16:38:53] local.INFO: array (
+    'consignment_id' => 'DO170126FSGALB',
+    'merchant_order_id' => 'OTH1701ADGCX',
+    'event' => 'order.delivered',
+    'updated_at' => '2026-01-21 16:38:49',
+    'timestamp' => '2026-01-21T10:38:49+00:00',
+    'store_id' => 84074,
+    'order_status' => 'Delivered',
+    'order_status_slug' => 'Delivered',
+    'collected_amount' => 940,
+)
+
+
+Route::get('/testing', function () {
+    $deliveryFee = 80.3; // Webhook input
+    $pricing = collect(config('pathao_pricing'))->sortBy('price')->values();
+    $foundRow = null;
+    foreach ($pricing as $row) {
+        // first price >= input
+        if ($row['price'] >= $deliveryFee) {
+            $foundRow = $row;
+            break;
+        }
+    }
+    // if input > max price → return last slab
+    if (!$foundRow) {
+        $foundRow = $pricing->last();
+    }
+    $totalDeliveryFee = $foundRow['price'];  // 110
+
+    DB::table('sales')->update([
+        'total_received' => $totalDeliveryFee - $deliveryFee,
+        'c_delivery_charge' => $deliveryFee,
+        'cod_charge' => $totalDeliveryFee - $deliveryFee,
+        'total_delivery_fee' => $totalDeliveryFee,
+    ]);
+    return [
+        'input_price' => $deliveryFee,
+        'matched_price' => $totalDeliveryFee,
+        'range' => $foundRow['min'].'-'.$foundRow['max'] . 'kg',
+    ];
+});
+

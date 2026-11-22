@@ -1,0 +1,274 @@
+Route::get('/sale-item-out', function () {
+    $updatedRows = DB::table('sale_items')
+        ->join('products', 'sale_items.product_id', '=', 'products.id')
+        ->update([
+            'item_out' => DB::raw('products.stock_out')
+        ]);
+
+    dd("Updated {$updatedRows} records using a single, fast query.");
+});
+
+-- =================================
+-- 03-12-25
+-- =================================
+
+Route::get('/shipping-info', function () {
+    $sales = DB::table('sales')->whereNotNull('shipping_info')->select('id', 'invoice_no', 'shipping_info')->get();
+    foreach ($sales as $sale) {
+        $shipping_info = json_decode($sale->shipping_info, true);
+        // If JSON invalid or empty → skip
+        if (!is_array($shipping_info)) {
+            continue;
+        }
+        DB::table('sales')->where('id', $sale->id)->update([
+            'customer_name'   => $shipping_info['name'] ?? null,
+            'customer_phone'  => $shipping_info['phone'] ?? null,
+            'customer_address'=> $shipping_info['address'] ?? null,
+        ]);
+    }
+    dd("The items were successfully updated.");
+});
+
+
+ALTER TABLE `sales`
+ADD COLUMN `customer_name` VARCHAR(255) NULL AFTER `invoice_no`,
+ADD COLUMN `customer_phone` VARCHAR(50) NULL AFTER `customer_name`,
+ADD COLUMN `customer_address` TEXT NULL AFTER `customer_phone`;
+
+
+-- =================================
+-- 08-03-25
+-- =================================
+
+use App\Models\Sale;
+Route::get('/get-order-info', function () {
+    $results = [];
+    Sale::with('get_store')
+        ->select('id', 'store_id','consignment_id','courier_id','status','invoice_no')
+        ->whereNotNull('consignment_id')->orderBy('id')
+        ->where('status', 8)->where('courier_id', 2)
+        ->chunk(100, function($sales) use (&$results) {
+            foreach ($sales as $sale) {
+                $store = $sale->get_store;
+
+                if($sale->courier_id == 1){ // Pathao
+                    $url = "https://api-hermes.pathao.com/aladdin/api/v1/orders/".$sale->consignment_id."/info";
+                    // $access_token = "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIyMjQ3MzIiLCJhdWQiOlsiNzE2NyJdLCJleHAiOjE3Nzk1Mjg1NzQsIm5iZiI6MTc3MTc1MjU3NCwiaWF0IjoxNzcxNzUyNTc0LCJqdGkiOiI2ZWIwNmYyMzUwN2ZjZmFkMTc0OThlNzI5N2FiM2I3YWE3ZWNiMmIxZGQ4MDYyNWFmZDUyOTczYjdhZTU5MTNhIiwibWVyY2hhbnRfaWQiOiJLUWUxanAzcWFKIiwic2NvcGVzIjpbXX0.F5OPNZWGORCEFm_2HBLZ4C0fqbE4qMZNkBrx6AHnGTiSbhkFf4BnflY0zIettd02NtPtKRq7PWamKOdOUzBK-ZeqOxkQb5KsFEmrDmSo3_jWICORBKafG_bZb3025zzMnWf5iMk7yVuiMgktmycN_mszxejWvIz8Pwu42FG66xTgu_vksWh4tACtodI3KDo70rsY9jRb_ZEpxhiLVS-9dvOqjYTZmL9QgL5RSfLR_tVx3NpUdd7bcx_h2meY-5pVfCJS744q1UtCWMGgAGbC6P2EV3snfKNa9H9QFSZIsT4D5SpcZjnRseKVJJUxOtWvFeg37hs4glYcQT3iiXj_knTWYQZuc_fSz1_75igFToGObG8sGTFQGNjPDsD7W09y8UxjiW628--y183h9L3Me-mZvCdMi2wiRlJC2nC_IliJbmtsxJHowBTepomoFhydlf5s4LurNg6VmAQidg4zulvyzB37ZzYn87J8lodFsQVP1XsRtL-IoDsSeJ_lUudjo6lkrAqnHC0CWGaKxNl9kMXVQOKN1kqhJrt5Tedxei-HvbhtS5TXlHd10VOe20dliysC0sHHZxyXL0qb7GYK6yS2iyakn2Xp-Gcham1ySnbT9r5jZ0SSqXhk-w82JNNt8wWA705GZDDm3P6RV1J0Y1GxCSuZFGgHvdxVzdTgIFE";
+
+                    $access_token = $store->pathao_access_token;
+                    $ch = curl_init();
+                    curl_setopt_array($ch, [
+                        CURLOPT_URL => $url,
+                        CURLOPT_RETURNTRANSFER => true,
+                        CURLOPT_HTTPHEADER => [
+                            "Authorization: Bearer ".$access_token
+                        ],
+                    ]);
+                    $response = curl_exec($ch);
+                    if(curl_errno($ch)){
+                        $results[] = [
+                            'consignment_id' => $sale->consignment_id,
+                            'status' => 'error',
+                            'message' => curl_error($ch)
+                        ];
+                        curl_close($ch);
+                        continue;
+                    }
+                    curl_close($ch);
+                    $data = json_decode($response, true);
+
+                    if(isset($data['code']) && $data['code'] == 200 && isset($data['data']['order_status'])){
+                        $status = strtolower($data['data']['order_status']);
+                        if ($status == 'delivered') {
+                            DB::table('sales')->where('id', $sale->id)->update(['status' => 9]);
+                            $results[] = [
+                                'consignment_id' => $sale->consignment_id,
+                                'invoice_no' => $sale->invoice_no,
+                                'status' => $status,
+                                'message' => 'Order Delivered Updated'
+                            ];
+                        } elseif ($status == 'return') {
+                            DB::table('sales')->where('id', $sale->id)->update(['status' => 11]);
+                            $results[] = [
+                                'consignment_id' => $sale->consignment_id,
+                                'invoice_no' => $sale->invoice_no,
+                                'status' => $status,
+                                'message' => 'Order Cancelled Updated'
+                            ];
+                        } elseif ($status == 'paid return') {
+                            DB::table('sales')->where('id', $sale->id)->update(['status' => 11]);
+                            $results[] = [
+                                'consignment_id' => $sale->consignment_id,
+                                'invoice_no' => $sale->invoice_no,
+                                'status' => $status,
+                                'message' => 'Order Cancelled Updated'
+                            ];
+                        } elseif ($status == 'exchange') {
+                            DB::table('sales')->where('id', $sale->id)->update(['status' => 13]);
+                            $results[] = [
+                                'consignment_id' => $sale->consignment_id,
+                                'invoice_no' => $sale->invoice_no,
+                                'status' => $status,
+                                'message' => 'Order Cancelled Updated'
+                            ];
+                        } else {
+                            $results[] = [
+                                'consignment_id' => $sale->consignment_id,
+                                'invoice_no' => $sale->invoice_no,
+                                'status' => $status,
+                                'message' => 'No status change'
+                            ];
+                        }
+                    } else {
+                        $results[] = [
+                            'consignment_id' => $sale->consignment_id,
+                            'status' => 'error',
+                            'message' => $data['message'] ?? 'Invalid API response'
+                        ];
+                    }
+
+                } elseif($sale->courier_id == 2){ // Steadfast
+                    $curl = curl_init();
+                    curl_setopt_array($curl, array(
+                        CURLOPT_URL => 'https://portal.packzy.com/api/v1/status_by_invoice/'. $sale->invoice_no,
+                        CURLOPT_RETURNTRANSFER => true,
+                        CURLOPT_ENCODING => '',
+                        CURLOPT_MAXREDIRS => 10,
+                        CURLOPT_TIMEOUT => 0,
+                        CURLOPT_FOLLOWLOCATION => true,
+                        CURLOPT_HTTP_VERSION => CURL_HTTP_VERSION_1_1,
+                        CURLOPT_CUSTOMREQUEST => 'GET',
+                        CURLOPT_HTTPHEADER => array(
+                            'Api-Key: '. $store->steadfast_api_key,
+                            'Secret-Key: '. $store->setadfast_secret_key,
+                            'Content-Type: application/json'
+                        ),
+                    ));
+
+                    $response = curl_exec($curl);
+                    curl_close($curl);
+
+                    $data = json_decode($response, true);
+
+                    if (isset($data['status']) && $data['status'] == 200 && isset($data['delivery_status'])) {
+                        $status = strtolower($data['delivery_status']);
+                        if($status == 'delivered'){
+                            DB::table('sales')->where('id', $sale->id)->update(['status' => 9]);
+                            $results[] = [
+                                'consignment_id' => $sale->consignment_id,
+                                'invoice_no' => $sale->invoice_no,
+                                'status' => $status,
+                                'message' => 'Order Delivered Updated'
+                            ];
+                        }elseif ($status == 'cancelled') {
+                            DB::table('sales')->where('id', $sale->id)->update(['status' => 11]);
+                            $results[] = [
+                                'consignment_id' => $sale->consignment_id,
+                                'invoice_no' => $sale->invoice_no,
+                                'status' => $status,
+                                'message' => 'Order Cancelled Updated'
+                            ];
+                        }else{
+                            $results[] = [
+                                'consignment_id' => $sale->consignment_id,
+                                'invoice_no' => $sale->invoice_no,
+                                'status' => $status,
+                                'message' => 'No status change'
+                            ];
+                        }
+                    }else {
+                        $results[] = [
+                            'consignment_id' => $sale->consignment_id,
+                            'invoice_no' => $sale->invoice_no,
+                            'status' => 'error',
+                            'message' => $data['message'] ?? 'Invalid API response'
+                        ];
+                    }
+                } elseif($sale->courier_id == 5){ // Carrybee
+                    $url = "https://developers.carrybee.com/api/v2/orders/".$sale->consignment_id."/details";
+                    $client_id = $store->carrybee_client_id;
+                    $client_secret = $store->carrybee_client_secret;
+                    $client_context = $store->carrybee_client_context;
+
+                    $ch = curl_init();
+                    curl_setopt_array($ch, [
+                        CURLOPT_URL => $url,
+                        CURLOPT_RETURNTRANSFER => true,
+                        CURLOPT_CUSTOMREQUEST => "GET",
+                        CURLOPT_HTTPHEADER => [
+                            "Client-ID: $client_id",
+                            "Client-Secret: $client_secret",
+                            "Client-Context: $client_context"
+                        ],
+                    ]);
+
+                    $response = curl_exec($ch);
+                    if(curl_errno($ch)){
+                        $results[] = [
+                            'consignment_id' => $sale->consignment_id,
+                            'status' => 'error',
+                            'message' => curl_error($ch)
+                        ];
+                        curl_close($ch);
+                        continue;
+                    }
+                    curl_close($ch);
+                    $data = json_decode($response, true);
+
+                    if(isset($data['error']) && $data['error'] === false && isset($data['data']['transfer_status'])){
+                        $status = strtolower($data['data']['transfer_status']);
+
+                        if ($status == 'delivered') {
+                            DB::table('sales')->where('id', $sale->id)->update(['status' => 9]);
+                            $results[] = [
+                                'consignment_id' => $sale->consignment_id,
+                                'invoice_no' => $sale->invoice_no,
+                                'status' => $status,
+                                'message' => 'Order Delivered Updated'
+                            ];
+                        } elseif ($status == 'return') {
+                            DB::table('sales')->where('id', $sale->id)->update(['status' => 11]);
+                            $results[] = [
+                                'consignment_id' => $sale->consignment_id,
+                                'invoice_no' => $sale->invoice_no,
+                                'status' => $status,
+                                'message' => 'Order Return Updated'
+                            ];
+                        } elseif ($status == 'paid return') {
+                            DB::table('sales')->where('id', $sale->id)->update(['status' => 11]);
+                            $results[] = [
+                                'consignment_id' => $sale->consignment_id,
+                                'invoice_no' => $sale->invoice_no,
+                                'status' => $status,
+                                'message' => 'Order Paid Return Updated'
+                            ];
+                        } elseif ($status == 'exchange') {
+                            DB::table('sales')->where('id', $sale->id)->update(['status' => 13]);
+                            $results[] = [
+                                'consignment_id' => $sale->consignment_id,
+                                'invoice_no' => $sale->invoice_no,
+                                'status' => $status,
+                                'message' => 'Order Exchange Updated'
+                            ];
+                        } else {
+                            $results[] = [
+                                'consignment_id' => $sale->consignment_id,
+                                'invoice_no' => $sale->invoice_no,
+                                'status' => $status,
+                                'message' => 'No status change'
+                            ];
+                        }
+                    } else {
+                        $results[] = [
+                            'consignment_id' => $sale->consignment_id,
+                            'invoice_no' => $sale->invoice_no,
+                            'status' => 'error',
+                            'message' => $data['message'] ?? 'Invalid API response'
+                        ];
+                    }
+                    // End Carrybee
+                }
+            }
+        });
+    return response()->json($results);
+});

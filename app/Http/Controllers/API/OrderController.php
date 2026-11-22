@@ -1,0 +1,216 @@
+<?php
+
+namespace App\Http\Controllers\API;
+
+use App\Http\Controllers\Controller;
+use App\Models\AbandonedCart;
+use App\Models\Customer;
+use App\Models\Sale;
+use App\Models\SaleItem;
+use App\Models\ReviewRating;
+use App\Models\User;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+
+class OrderController extends Controller
+{
+    /**
+     * Incomplete Order (Abandoned Cart)
+     */
+    public function incompleteOrder(Request $request)
+    {
+        $storeId   = $request->store_id;
+        $sessionId = $request->session_id;
+        $phone     = $request->customer_phone;
+        $items     = $request->items ?? $request->products ?? [];
+
+        // Normalize items array
+        $cartItems = [];
+        foreach ($items as $item) {
+            $attr = (array) ($item['attributes'] ?? []);
+            $cartItems[] = [
+                'product_id' => $item['product_id'] ?? $item['id'] ?? null,
+                'name'       => $item['name'] ?? null,
+                'sku'        => $item['sku'] ?? ($attr['sku'] ?? null),
+                'price'      => $item['price'] ?? 0,
+                'qty'        => $item['quantity'] ?? $item['qty'] ?? 1,
+                'attributes' => $attr,
+            ];
+        }
+
+        // Find existing cart by session_id or phone
+        $cart = null;
+        if ($sessionId) {
+            $cart = AbandonedCart::where('store_id', $storeId)->where('session_id', $sessionId)->first();
+        }
+        if (!$cart && $phone) {
+            $cart = AbandonedCart::where('store_id', $storeId)->where('customer_phone', $phone)->latest()->first();
+        }
+
+        $data = [
+            'store_id'         => $storeId,
+            'session_id'       => $sessionId,
+            'customer_name'    => $request->customer_name,
+            'customer_phone'   => $phone,
+            'customer_address' => $request->customer_address,
+            'abandoned_item'   => json_encode($cartItems),
+            'shipping_cost'    => $request->shipping_cost ?? 0,
+            'subtotal'         => $request->subtotal ?? $request->sub_total ?? 0,
+            'total'            => $request->total ?? 0,
+            'note'             => $request->note ?? $request->order_note,
+        ];
+
+        if ($cart) {
+            $cart->update($data);
+        } else {
+            $cart = AbandonedCart::create($data);
+        }
+
+        return response()->json(['success' => true, 'data' => $cart]);
+    }
+
+    /**
+     * Complete Order Placement
+     */
+    public function orderStore(Request $request)
+    {
+        // Validate the request
+        $request->validate([
+            'store_id' => 'required|integer',
+            'session_id' => 'nullable|string',
+            'customer_phone' => 'required|string',
+            'customer_name' => 'required|string',
+            'customer_address' => 'required|string',
+            'products' => 'required|array',
+        ]);
+
+        $storeId   = $request->store_id;
+        $sessionId = $request->session_id;
+        $phone     = $request->customer_phone;
+        $products  = $request->products ?? $request->items ?? [];
+
+        // 1. Create or update Customer
+        $customer = Customer::updateOrCreate(
+            ['phone' => $phone],
+            ['name' => $request->customer_name, 'address' => $request->customer_address]
+        );
+
+        // 2. Create Sale
+        $sale = Sale::create([
+            'store_id'         => $storeId,
+            'customer_id'      => $customer->id,
+            'invoice_no'       => $request->invoice_id ?? $request->invoice_no ?? ('INV' . now()->format('dmy') . strtoupper(Str::random(4))),
+            'customer_name'    => $request->customer_name,
+            'customer_phone'   => $phone,
+            'customer_address' => $request->customer_address,
+            'date'             => now(),
+            'shipping_cost'    => $request->shipping_cost ?? 0,
+            'discount'         => $request->discount ?? 0,
+            'sub_total'        => $request->sub_total ?? $request->subtotal ?? 0,
+            'total'            => $request->total ?? 0,
+            'paid'             => 0,
+            'due'              => $request->total ?? 0,
+            'status'           => 0,
+            'customer_note'    => $request->order_note ?? $request->customer_note,
+            'source'           => 'direct',
+        ]);
+
+        // 3. Insert Sale Items
+        foreach ($products as $item) {
+            $attr = (array) ($item['attributes'] ?? []);
+            // Extract variant values or list items directly
+            $rawAttrs = $attr['variant_value'] ?? (array_is_list($attr) ? $attr : []);
+            $rawAttrs = is_array($rawAttrs) ? $rawAttrs : explode(',', (string) $rawAttrs);
+
+            // Clean and filter attribute IDs
+            $attributeIds = array_values(array_filter(
+                array_map(fn($id) => trim((string) $id), $rawAttrs),
+                fn($id) => $id !== ''
+            ));
+
+            SaleItem::create([
+                'sale_id'        => $sale->id,
+                'product_id'     => $item['product_id'] ?? $item['id'] ?? null,
+                'sku'            => $item['sku'] ?? ($attr['sku'] ?? null),
+                'quantity'       => $item['qty'] ?? $item['quantity'] ?? 1,
+                'unit_price'     => $item['price'] ?? 0,
+                'purchase_price' => ($item['price'] ?? 0) * 0.75,
+                'attributes'     => !empty($attributeIds) ? json_encode($attributeIds) : null,
+            ]);
+        }
+
+        // 4. Assign Employee (if available)
+        $employee = User::where('role_id', 4)->where('status', 1)
+            ->where(fn($q) => $q->where('store_id', $storeId)->orWhereNull('store_id'))
+            ->inRandomOrder()
+            ->first();
+
+        if ($employee) {
+            $sale->update(['assigned_to' => $employee->id]);
+        }
+
+        // 5. Delete Incomplete Order (Abandoned Cart)
+        if ($sessionId) {
+            AbandonedCart::where('store_id', $storeId)->where('session_id', $sessionId)->delete();
+        }
+        if ($phone) {
+            AbandonedCart::where('store_id', $storeId)->where('customer_phone', $phone)->delete();
+        }
+
+        return response()->json(['success' => true, 'message' => 'Order placed successfully', 'data' => $sale]);
+    }
+
+
+    public function reviewStore(Request $request)
+    {
+        $request->validate([
+            'store_id'   => 'required|integer',
+            'product_id' => 'required|integer',
+            'name'       => 'required|string|max:191',
+            'email'      => 'nullable|email|max:191',
+            'rating'     => 'required|integer|min:1|max:5',
+            'summary'    => 'nullable|string',
+            'images'     => 'nullable|array',
+        ]);
+
+        $storedPaths = [];
+
+        // Handle Base64 images passed via payload
+        if (!empty($request->images) && is_array($request->images)) {
+            foreach ($request->images as $img) {
+                if (isset($img['data'])) {
+                    $fileData = base64_decode($img['data']);
+                    $extension = pathinfo($img['name'] ?? 'jpg', PATHINFO_EXTENSION) ?: 'jpg';
+                    $fileName = time() . '_' . uniqid() . '.' . $extension;
+
+                    $destinationPath = public_path('uploads/reviews');
+                    if (!file_exists($destinationPath)) {
+                        mkdir($destinationPath, 0755, true);
+                    }
+
+                    file_put_contents($destinationPath . '/' . $fileName, $fileData);
+                    $storedPaths[] = 'uploads/reviews/' . $fileName;
+                }
+            }
+        }
+
+        ReviewRating::create([
+            'store_id'   => $request->store_id,
+            'product_id' => $request->product_id,
+            'name'       => $request->name,
+            'email'      => $request->email,
+            'rating'     => $request->rating,
+            'summary'    => $request->summary,
+            'image'      => !empty($storedPaths) ? json_encode($storedPaths) : null,
+            'status'     => 1,
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Review submitted successfully and is pending approval.',
+        ]);
+    }
+
+
+}

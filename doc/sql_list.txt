@@ -1,0 +1,2080 @@
+-- =================================
+-- 10-09-26
+-- =================================
+CREATE TABLE `media` (
+    `id` BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    `name` VARCHAR(255) NOT NULL,
+    `path` VARCHAR(255) NOT NULL,
+    `model_type` VARCHAR(255) NOT NULL,
+    `model_id` BIGINT UNSIGNED NOT NULL,
+    `type` VARCHAR(255) NULL,
+    `alt_text` VARCHAR(255) NULL,
+    `size` BIGINT UNSIGNED NULL,
+    `sort_order` INT UNSIGNED DEFAULT 0,
+    `user_id` BIGINT UNSIGNED NULL,
+    `created_at` TIMESTAMP NULL DEFAULT NULL,
+    `updated_at` TIMESTAMP NULL DEFAULT NULL,
+
+    INDEX `media_model_type_model_id_index` (`model_type`, `model_id`),
+    INDEX `media_user_id_index` (`user_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+ALTER TABLE `categories`
+  ADD COLUMN `parent_id` BIGINT UNSIGNED NULL AFTER `id`,
+  ADD COLUMN `store_ids` JSON NULL AFTER `parent_id`,
+  ADD COLUMN `slug` VARCHAR(255) NULL AFTER `name`,
+  ADD COLUMN `is_menu` TINYINT(1) NOT NULL DEFAULT 0 AFTER `status`,
+  ADD COLUMN `is_home` TINYINT(1) NOT NULL DEFAULT 0 AFTER `is_menu`,
+  ADD COLUMN `is_section` TINYINT(1) NOT NULL DEFAULT 0 AFTER `is_home`,
+  ADD COLUMN `is_footer` TINYINT(1) NOT NULL DEFAULT 0 AFTER `is_section`,
+  ADD CONSTRAINT `fk_categories_parent` FOREIGN KEY (`parent_id`) REFERENCES `categories` (`id`) ON DELETE SET NULL;
+
+CREATE TABLE `home_slides` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `store_ids` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `desktop_image` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `mobile_image` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `offer_text` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `title` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `details` text COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `button_text` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `button_url` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `sort_order` int(11) NOT NULL DEFAULT 0,
+  `status` tinyint(1) NOT NULL DEFAULT 1,
+  `created_at` timestamp NULL DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT NULL,
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `review_ratings` (
+  `id` BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  `store_id` BIGINT UNSIGNED NOT NULL,
+  `product_id` BIGINT UNSIGNED NOT NULL,
+  `name` VARCHAR(255) NOT NULL,
+  `email` VARCHAR(255) NULL,
+  `rating` TINYINT UNSIGNED NOT NULL COMMENT 'Rating value (e.g., 1 to 5)',
+  `summary` TEXT NULL,
+  `status` TINYINT(1) NOT NULL DEFAULT 1 COMMENT '0 = inactive, 1 = active',
+  `image` VARCHAR(255) NULL,
+  `created_at` TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX `review_ratings_product_id_index` (`product_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+ALTER TABLE `stores`
+  ADD `favicon` VARCHAR(255) NULL AFTER `logo`,
+  ADD `phone2` VARCHAR(255) NULL AFTER `phone`,
+  ADD `phone3` VARCHAR(255) NULL AFTER `phone2`,
+  ADD `whatsapp` VARCHAR(255) NULL AFTER `phone3`,
+  ADD `messanger` VARCHAR(255) NULL AFTER `whatsapp`,
+  ADD `social_links` JSON NULL AFTER `messanger`,
+  ADD `marquee_text` TEXT NULL AFTER `address`,
+  ADD `copyright_text` TEXT NULL AFTER `marquee_text`,
+  ADD `currency_sign` VARCHAR(255) NULL DEFAULT '৳' AFTER `invoice_prefix`;
+
+-- 1. Add new columns to the 'products' table
+ALTER TABLE products
+ADD COLUMN `store_ids` JSON NULL AFTER `id`,
+ADD COLUMN hover_image VARCHAR(255) NULL AFTER image,
+ADD COLUMN category_ids JSON NULL AFTER parent_id,
+ADD COLUMN delivery_text TEXT NULL AFTER combo_products,
+ADD COLUMN product_tag VARCHAR(100) NULL COMMENT 'e.g., New Arrival, Best Selling' AFTER delivery_text,
+ADD COLUMN position INT NOT NULL DEFAULT 0 AFTER product_tag,
+ADD COLUMN free_shipping TINYINT(1) NOT NULL DEFAULT 0 AFTER position,
+ADD COLUMN image_gallery JSON NULL AFTER image,
+ADD COLUMN related_products JSON NULL AFTER free_shipping;
+
+CREATE TABLE `product_attribute_images` (
+  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `product_id` BIGINT UNSIGNED NOT NULL,
+  `attribute_id` BIGINT UNSIGNED NOT NULL,
+  `attribute_item_id` BIGINT UNSIGNED NOT NULL,
+  `image` TEXT DEFAULT NULL,
+  `created_at` TIMESTAMP NULL DEFAULT NULL,
+  `updated_at` TIMESTAMP NULL DEFAULT NULL,
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `sale_item_combo_products` (
+    `id` BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    `sale_item_id` BIGINT UNSIGNED NOT NULL,
+    `product_id` BIGINT UNSIGNED NOT NULL,
+    `combo_sku` VARCHAR(255) NULL,
+    `item_code` VARCHAR(30) NULL,
+    `attributes` VARCHAR(255) NULL,
+    `quantity` INT NOT NULL DEFAULT 1,
+    `item_out` INT NOT NULL DEFAULT 1,
+    `unit_price` DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+    `total_price` DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+    `created_at` TIMESTAMP NULL DEFAULT NULL,
+    `updated_at` TIMESTAMP NULL DEFAULT NULL
+);
+
+-- 2. Migrate existing category_id values into the new category_ids JSON array format
+UPDATE products
+SET category_ids = JSON_ARRAY(CAST(category_id AS CHAR))
+WHERE category_id IS NOT NULL;
+
+-- 3. Drop the old category_id column
+ALTER TABLE products
+DROP COLUMN category_id;
+
+ALTER TABLE abandoned_carts
+ADD COLUMN session_id VARCHAR(255) NULL AFTER id,
+ADD INDEX abandoned_carts_session_id_index (session_id);
+
+ALTER TABLE attributes
+ADD COLUMN has_image TINYINT(1) NOT NULL DEFAULT 0 AFTER name;
+
+-- 4. Sale Table Modify
+ALTER TABLE `sales`
+ADD COLUMN `c_target_amount` DECIMAL(12,4) NOT NULL DEFAULT 0 AFTER `due`,
+ADD COLUMN `c_cod_charge` DECIMAL(12,4) NOT NULL DEFAULT 0 AFTER `c_delivery_charge`,
+ADD COLUMN `c_discount` DECIMAL(12,4) NOT NULL DEFAULT 0 AFTER `c_cod_charge`,
+ADD COLUMN `c_delivery_fee` DECIMAL(12,4) NOT NULL DEFAULT 0 AFTER `c_discount`,
+ADD COLUMN `c_collected_amount` DECIMAL(12,4) NOT NULL DEFAULT 0 AFTER `c_delivery_fee`,
+ADD COLUMN `c_paid_amount` DECIMAL(12,4) NOT NULL DEFAULT 0 AFTER `c_collected_amount`,
+ADD COLUMN `payment_status` TINYINT DEFAULT 0 AFTER `c_paid_amount`,
+ADD COLUMN `courier_settlement_done` TINYINT DEFAULT 0 AFTER `payment_status`,
+ADD COLUMN `courier_settled_at` TIMESTAMP NULL AFTER `courier_settlement_done`;
+
+ALTER TABLE sales
+DROP COLUMN total_received,
+DROP COLUMN cod_charge,
+DROP COLUMN total_delivery_fee,
+DROP COLUMN is_paid;
+
+
+-- 5. Marketplace
+ALTER TABLE `stores`
+ADD COLUMN `fb_pixels` LONGTEXT NULL AFTER `seventon_api_token`,
+ADD COLUMN `google_trackings` LONGTEXT NULL AFTER `fb_pixels`;
+
+
+ALTER TABLE `sales`
+ADD COLUMN IF NOT EXISTS `meta_fbp` VARCHAR(255) NULL AFTER `is_ai_agent`,
+ADD COLUMN IF NOT EXISTS `meta_fbc` VARCHAR(255) NULL AFTER `meta_fbp`,
+ADD COLUMN IF NOT EXISTS `client_ip` VARCHAR(255) NULL AFTER `meta_fbc`,
+ADD COLUMN IF NOT EXISTS `client_user_agent` TEXT NULL AFTER `client_ip`;
+
+
+CREATE TABLE IF NOT EXISTS `meta_conversion_events` (
+  `id` BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  `sale_id` BIGINT UNSIGNED NOT NULL,
+  `event_name` VARCHAR(255) NOT NULL DEFAULT 'Purchase',
+  `event_id` VARCHAR(255) NOT NULL,
+  `status` VARCHAR(50) NOT NULL DEFAULT 'pending',
+  `payload` LONGTEXT NULL,
+  `response` LONGTEXT NULL,
+  `attempts` INT UNSIGNED NOT NULL DEFAULT 0,
+  `sent_at` TIMESTAMP NULL DEFAULT NULL,
+  `error_message` TEXT NULL,
+  `created_at` TIMESTAMP NULL DEFAULT NULL,
+  `updated_at` TIMESTAMP NULL DEFAULT NULL,
+  UNIQUE KEY `meta_conversion_events_event_id_unique` (`event_id`),
+  UNIQUE KEY `meta_conversion_events_sale_id_event_name_unique` (`sale_id`, `event_name`),
+  KEY `meta_conversion_events_sale_id_index` (`sale_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+
+-- 6. New Stock Manage system
+CREATE TABLE `stock_movements` (
+  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `product_id` BIGINT UNSIGNED NOT NULL,
+  `sku` VARCHAR(255) DEFAULT NULL,
+  `item_code` VARCHAR(30) DEFAULT NULL,
+  `type` TINYINT NOT NULL DEFAULT 0 COMMENT '0 = purchase, 1 = sale, 2 = sale_return, 3 = purchase_return, 4 = adjustment',
+  `quantity` INT NOT NULL DEFAULT 0,
+  `after_qty` INT NOT NULL DEFAULT 0,
+  `reference_type` VARCHAR(255) DEFAULT NULL,
+  `reference_id` BIGINT UNSIGNED DEFAULT NULL,
+  `status` TINYINT NOT NULL DEFAULT 0 COMMENT '0 = pending, 1 = completed',
+  `created_at` TIMESTAMP NULL DEFAULT NULL,
+  `updated_at` TIMESTAMP NULL DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  CONSTRAINT `stock_movements_product_id_foreign`
+    FOREIGN KEY (`product_id`)
+    REFERENCES `products` (`id`)
+    ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE parcel_handover_items (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    parcel_handover_id BIGINT UNSIGNED NOT NULL,
+    purchase_id BIGINT UNSIGNED DEFAULT NULL,
+    sku VARCHAR(255) NOT NULL,
+    item_code VARCHAR(255) DEFAULT NULL,
+    quantity INT NOT NULL DEFAULT 1,
+    unit_price DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
+    created_at TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+
+    -- Optional Foreign Key constraints:
+    CONSTRAINT fk_phi_parcel_handover FOREIGN KEY (parcel_handover_id) REFERENCES parcel_handovers(id) ON DELETE CASCADE,
+    CONSTRAINT fk_phi_purchase FOREIGN KEY (purchase_id) REFERENCES purchases(id) ON DELETE SET NULL
+);
+
+ALTER TABLE `products`
+ADD COLUMN `product_code` VARCHAR(5) NULL UNIQUE AFTER `sku`;
+
+ALTER TABLE `product_attributes`
+ADD COLUMN `variant_code` VARCHAR(30) NULL AFTER `variant_sku`,
+ADD UNIQUE KEY `product_attributes_variant_code_unique` (`variant_code`);
+
+-- Link
+ALTER TABLE `sale_items`
+ADD COLUMN `item_code` VARCHAR(30) NULL AFTER `sku`;
+
+ALTER TABLE `purchase_items`
+ADD COLUMN `item_code` VARCHAR(30) NULL AFTER `sku`;
+
+ALTER TABLE `sale_return_items`
+ADD COLUMN `item_code` VARCHAR(30) NULL AFTER `sku`;
+
+ALTER TABLE `damages`
+ADD COLUMN `item_code` VARCHAR(30) NULL AFTER `sku`;
+
+ALTER TABLE `stock_adjustments`
+ADD COLUMN `sku` VARCHAR(255) NULL AFTER `variant_id`,
+ADD COLUMN `item_code` VARCHAR(30) NULL AFTER `sku`;
+
+-- Whole sale system
+ALTER TABLE `products`
+  ADD COLUMN `wholesale_price` DECIMAL(10,4) NULL AFTER `sale_price`,
+  ADD COLUMN `min_wholesale_qty` INT NULL AFTER `wholesale_price`;
+
+ALTER TABLE `product_attributes`
+  ADD COLUMN `variant_wholesale_price` DECIMAL(10,4) NULL AFTER `variant_price`;
+
+ALTER TABLE `customers`
+  ADD COLUMN `trade_license` VARCHAR(100) NULL AFTER `balance`,
+  ADD COLUMN `is_wholesale` TINYINT(1) NULL AFTER `trade_license`;
+
+ALTER TABLE `sales`
+  ADD COLUMN `is_wholesale` TINYINT(1) DEFAULT 0 NULL AFTER `assigned_to`;
+
+-- Lot System
+ALTER TABLE `purchase_items`
+  ADD COLUMN `sell_priority` INT NULL AFTER `total`;
+
+ALTER TABLE `sale_return_items`
+  ADD COLUMN `purchase_item_id` BIGINT UNSIGNED NULL AFTER `sale_return_id`;
+
+ALTER TABLE purchase_items
+DROP COLUMN sell_price;
+
+CREATE TABLE `purchase_item_batches` (
+    `id` BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    `purchase_item_id` BIGINT UNSIGNED NOT NULL,
+    `product_id` BIGINT UNSIGNED NOT NULL,
+    `item_code` VARCHAR(100) NULL DEFAULT NULL,
+    `sticker_code` VARCHAR(30) NOT NULL UNIQUE,
+    `invoice_id` VARCHAR(100) NULL DEFAULT NULL,
+    `is_sold` TINYINT(1) NOT NULL DEFAULT 0,
+    `scan_count` INT UNSIGNED NOT NULL DEFAULT 0,
+    `created_at` TIMESTAMP NULL DEFAULT NULL,
+    `updated_at` TIMESTAMP NULL DEFAULT NULL,
+
+    INDEX `purchase_item_batches_product_id_index` (`product_id`),
+    INDEX `purchase_item_batches_invoice_id_index` (`invoice_id`),
+    INDEX `purchase_item_batches_is_sold_index` (`is_sold`),
+
+    CONSTRAINT `purchase_item_batches_purchase_item_id_foreign`
+        FOREIGN KEY (`purchase_item_id`)
+        REFERENCES `purchase_items` (`id`)
+        ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `pages` (
+  `id` BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  `store_id` BIGINT UNSIGNED NOT NULL,
+  `title` VARCHAR(255) NOT NULL,
+  `slug` VARCHAR(255) NOT NULL,
+  `content` TEXT NULL,
+  `status` VARCHAR(50) NOT NULL DEFAULT 'draft',
+  `created_at` TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY `pages_store_id_slug_unique` (`store_id`, `slug`),
+  FOREIGN KEY (`store_id`) REFERENCES `stores`(`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 1. Fill missing product_codes (Run this query 1-2 times if any rows are skipped due to RAND() collisions)
+UPDATE IGNORE products
+SET product_code = LPAD(FLOOR(10000 + (RAND() * 90000)), 5, '0')
+WHERE product_code IS NULL OR product_code = '';
+
+-- 2. Generate variant_code formatted as {product_code}-{8-digit random}
+UPDATE product_attributes pa
+JOIN products p ON pa.product_id = p.id
+SET pa.variant_code = CONCAT(
+    COALESCE(p.product_code, '00000'),
+    '-',
+    LPAD(FLOOR(10000000 + (RAND() * 90000000)), 8, '0')
+)
+WHERE pa.variant_code IS NULL OR pa.variant_code = '';
+
+
+-- Category, Product (ID) Remove
+-- Run /get-products (2 time)
+-- Manual Combo Product Edit
+
+-- Update sale_items item_code using product_attributes variant_code
+UPDATE sale_items si
+LEFT JOIN products p
+       ON si.product_id = p.id
+LEFT JOIN product_attributes pa
+       ON si.product_id = pa.product_id
+      AND si.sku IS NOT NULL
+      AND si.sku != ''
+      AND si.sku = pa.variant_sku
+SET si.item_code = CASE
+    -- If product is a variant product but no matching variant SKU was found, set to NULL
+    WHEN p.has_variant = 1 AND pa.id IS NULL THEN NULL
+    -- If variant matched, use variant_code; otherwise fallback to product_code
+    ELSE COALESCE(pa.variant_code, p.product_code)
+END;
+
+-- get Product & update
+UPDATE sale_items si
+LEFT JOIN product_attributes pa
+       ON si.sku IS NOT NULL
+      AND si.sku != ''
+      AND si.sku = pa.variant_sku
+LEFT JOIN products p
+       ON si.sku IS NOT NULL
+      AND si.sku != ''
+      AND si.sku = p.sku
+SET si.product_id = COALESCE(pa.product_id, p.id, 1)
+WHERE si.sku IS NOT NULL AND si.sku != '';
+
+-- Update product_id, item_code
+UPDATE sale_items si
+LEFT JOIN product_attributes pa
+       ON si.sku IS NOT NULL
+      AND si.sku != ''
+      AND (
+            si.sku = pa.variant_sku
+         OR si.sku = CONCAT(
+                SUBSTRING_INDEX(pa.variant_sku, '-', 1), '-',
+                SUBSTRING_INDEX(pa.variant_sku, '-', -1), '-',
+                SUBSTRING_INDEX(SUBSTRING_INDEX(pa.variant_sku, '-', 2), '-', -1)
+            )
+          )
+LEFT JOIN products p
+       ON p.id = pa.product_id
+       OR (
+            pa.id IS NULL
+        AND si.sku IS NOT NULL
+        AND si.sku != ''
+        AND (
+              si.sku = p.sku
+           OR si.sku = CONCAT(
+                  SUBSTRING_INDEX(p.sku, '-', 1), '-',
+                  SUBSTRING_INDEX(p.sku, '-', -1), '-',
+                  SUBSTRING_INDEX(SUBSTRING_INDEX(p.sku, '-', 2), '-', -1)
+              )
+            )
+          )
+SET
+    si.product_id = COALESCE(pa.product_id, p.id, si.product_id),
+    si.item_code = CASE
+        -- If product is a variant product but no matching variant SKU was found, set to NULL
+        WHEN p.has_variant = 1 AND pa.id IS NULL THEN NULL
+        -- If variant matched, use variant_code; otherwise fallback to product_code
+        ELSE COALESCE(pa.variant_code, p.product_code)
+    END
+WHERE si.sku IS NOT NULL AND si.sku != '';
+
+-- =================================
+-- 27-08-26
+-- =================================
+ALTER TABLE `products` ADD COLUMN `weight` VARCHAR(255) NULL AFTER `expire_date`;
+
+-- Create 'sale_returns' table
+CREATE TABLE `sale_returns` (
+  `id` BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  `sale_id` BIGINT UNSIGNED NOT NULL,
+  `customer_id` BIGINT UNSIGNED DEFAULT NULL,
+  `return_reason` VARCHAR(255) DEFAULT NULL,
+  `refund_amount` DECIMAL(12, 4) NOT NULL DEFAULT 0.0000,
+  `refund_status` TINYINT NOT NULL DEFAULT 0 COMMENT '0=Pending/Processing, 1=Completed, 2=Cleared',
+  `created_at` TIMESTAMP NULL DEFAULT NULL,
+  `updated_at` TIMESTAMP NULL DEFAULT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Create 'sale_return_items' table
+CREATE TABLE `sale_return_items` (
+  `id` BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  `sale_return_id` BIGINT UNSIGNED NOT NULL,
+  `sku` VARCHAR(255) DEFAULT NULL,
+  `quantity` INT NOT NULL DEFAULT 1,
+  `unit_price` DECIMAL(12, 4) NOT NULL DEFAULT 0.0000,
+  `is_restockable` TINYINT(1) NOT NULL DEFAULT 1 COMMENT '1=Restockable, 0=Damaged / Not in stock',
+  `created_at` TIMESTAMP NULL DEFAULT NULL,
+  `updated_at` TIMESTAMP NULL DEFAULT NULL,
+  CONSTRAINT `fk_sale_return_items_sale_return_id`
+    FOREIGN KEY (`sale_return_id`) REFERENCES `sale_returns` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Migrate Exsisting Data
+INSERT INTO sale_returns (
+    sale_id,
+    customer_id,
+    return_reason,
+    refund_amount,
+    refund_status,
+    created_at,
+    updated_at
+)
+SELECT
+    rr.sale_id,
+    s.customer_id,
+    NULL,
+    0.0000,
+    2,
+    COALESCE(rr.created_at, NOW()),
+    COALESCE(rr.updated_at, NOW())
+FROM return_receiveds rr
+LEFT JOIN sales s ON rr.sale_id = s.id;
+
+ALTER TABLE `sale_returns`
+ADD COLUMN `items_payload` LONGTEXT NULL AFTER `refund_status`;
+
+-- DROP TABLE IF EXISTS `return_receiveds`;
+
+-- =================================
+-- 01-3-26
+-- =================================
+ALTER TABLE stores
+ADD COLUMN seventon_is_active TINYINT(1) DEFAULT 0 AFTER carrybee_access_token,
+ADD COLUMN seventon_email VARCHAR(255) NULL AFTER seventon_is_active,
+ADD COLUMN seventon_password VARCHAR(255) NULL AFTER seventon_email,
+ADD COLUMN seventon_api_token TEXT NULL AFTER seventon_password;
+
+-- =================================
+-- 01-3-26
+-- =================================
+ALTER TABLE `sales` ADD `is_ai_agent` TINYINT NOT NULL DEFAULT '0' AFTER `assigned_to`;
+
+
+-- =================================
+-- 07-03-26
+-- =================================
+ALTER TABLE `sales`
+ADD COLUMN `payment_method` VARCHAR(255) NULL AFTER `shipping_method`,
+ADD COLUMN `is_paid` TINYINT NULL DEFAULT '0' AFTER `total_delivery_fee`;
+
+-- =================================
+-- 18-01-26
+-- =================================
+ALTER TABLE sales
+ADD COLUMN total_received DECIMAL(10,4) NOT NULL DEFAULT 0 AFTER due;
+
+CREATE TABLE `stock_adjustments` (
+    `id` BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    `product_id` BIGINT UNSIGNED NOT NULL,
+    `variant_id` BIGINT UNSIGNED NULL,
+    `type` ENUM('IN','OUT') NULL,
+    `quantity` INT NOT NULL DEFAULT 0,
+    `reason` VARCHAR(255) NULL,
+    `created_by` BIGINT UNSIGNED NOT NULL,
+    `created_at` TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP,
+    `updated_at` TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- =================================
+-- 24-12-25
+-- =================================
+ALTER TABLE abandoned_carts
+ADD COLUMN parent_id INT NULL AFTER id;
+
+-- =================================
+-- 17-12-25
+-- =================================
+UPDATE product_attributes SET variant_name = JSON_QUOTE(variant_name);
+ALTER TABLE product_attributes CHANGE variant_name attribute_item_ids JSON;
+
+-- UPDATE `sale_items` SET `attributes` = NULL;
+
+-- =================================
+-- 11-12-25
+-- =================================
+ALTER TABLE `sales` ADD `customer_activity` TEXT NULL DEFAULT NULL AFTER `customer_address`;
+ALTER TABLE `sale_items` ADD COLUMN `item_out` INT(11) NOT NULL DEFAULT 1 AFTER `quantity`;
+
+-- =================================
+-- 03-12-25
+-- =================================
+ALTER TABLE `sales`
+ADD COLUMN `customer_name` VARCHAR(255) NULL AFTER `invoice_no`,
+ADD COLUMN `customer_phone` VARCHAR(50) NULL AFTER `customer_name`,
+ADD COLUMN `customer_address` TEXT NULL AFTER `customer_phone`;
+
+-- =================================
+-- 24-11-25
+-- =================================
+ALTER TABLE users
+ADD store_id BIGINT UNSIGNED NULL,
+ADD FOREIGN KEY (store_id) REFERENCES stores(id) ON DELETE SET NULL;
+
+-- =================================
+-- 12-09-25
+-- =================================
+ALTER TABLE purchase_items CHANGE purchase_qty purchase_qty BIGINT NULL DEFAULT NULL,
+CHANGE recived_qty recived_qty BIGINT NULL DEFAULT NULL,
+CHANGE quantity quantity BIGINT NULL DEFAULT NULL,
+CHANGE purchase_cost purchase_cost DECIMAL(15,4) NOT NULL DEFAULT '0.0000',
+CHANGE sell_price sell_price DECIMAL(15,4) NOT NULL DEFAULT '0.0000',
+CHANGE total total DECIMAL(15,4) NOT NULL DEFAULT '0.0000';
+
+ALTER TABLE purchases CHANGE sub_total sub_total DECIMAL(15,4) NOT NULL DEFAULT '0.0000',
+CHANGE discount discount DECIMAL(15,4) NOT NULL DEFAULT '0.0000',
+CHANGE tax tax DECIMAL(15,4) NOT NULL DEFAULT '0.0000',
+CHANGE previous_due previous_due DECIMAL(15,4) NOT NULL DEFAULT '0.0000',
+CHANGE total total DECIMAL(15,4) NOT NULL DEFAULT '0.0000',
+CHANGE paid_amount paid_amount DECIMAL(15,4) NOT NULL DEFAULT '0.0000',
+CHANGE due_amount due_amount DECIMAL(15,4) NOT NULL DEFAULT '0.0000';
+
+-- =================================
+-- 12-09-25
+-- =================================
+ALTER TABLE stores MODIFY carrybee_access_token TEXT NULL;
+
+-- =================================
+-- 11-09-25
+-- =================================
+ALTER TABLE customers CHANGE name name VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL;
+
+ALTER TABLE `stores` CHANGE `carrybee_email` `carrybee_phone` VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL;
+ALTER TABLE `stores` CHANGE `carrybee_access_token` `carrybee_client_id` VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL;
+ALTER TABLE `stores` ADD `carrybee_client_secret` VARCHAR(255) NULL AFTER `carrybee_client_id`;
+ALTER TABLE `stores` ADD `carrybee_client_context` VARCHAR(255) NULL AFTER `carrybee_client_secret`;
+ALTER TABLE `stores` ADD `carrybee_access_token` VARCHAR(255) NULL AFTER `carrybee_client_context`;
+
+CREATE TABLE `sale_transactions` (
+    `id` BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    `sale_id` BIGINT UNSIGNED NOT NULL,
+    `user_id` BIGINT UNSIGNED NOT NULL,
+    `user_type` VARCHAR(50) NOT NULL,
+    `action` VARCHAR(100) NOT NULL,
+    `data` JSON NULL,
+    `created_at` TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP,
+    `updated_at` TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    FOREIGN KEY (`sale_id`) REFERENCES `sales`(`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+
+-- =================================
+-- 04-10-25
+-- =================================
+CREATE TABLE `product_combos` (
+    `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `combo_product_id` BIGINT UNSIGNED NOT NULL,
+    `product_id` BIGINT UNSIGNED NOT NULL,
+    `sale_price` DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+    `discount_price` DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+    `created_at` TIMESTAMP NULL DEFAULT NULL,
+    `updated_at` TIMESTAMP NULL DEFAULT NULL,
+    PRIMARY KEY (`id`),
+    CONSTRAINT `product_combos_combo_product_id_foreign` FOREIGN KEY (`combo_product_id`)
+        REFERENCES `products` (`id`) ON DELETE CASCADE,
+    CONSTRAINT `product_combos_product_id_foreign` FOREIGN KEY (`product_id`)
+        REFERENCES `products` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- =================================
+-- 30-09-25
+-- =================================
+ALTER TABLE `products` ADD COLUMN `stock_out` INT(11) NOT NULL DEFAULT 1 AFTER `total_stock`;
+ALTER TABLE `products` ADD COLUMN `combo_products` JSON NULL AFTER `choice_attributes`;
+
+-- =================================
+-- 22-09-25
+-- =================================
+ALTER TABLE `products`
+ADD COLUMN `parent_id` BIGINT UNSIGNED NULL AFTER `id`,
+ADD CONSTRAINT `products_parent_id_foreign`
+    FOREIGN KEY (`parent_id`)
+    REFERENCES `products`(`id`)
+    ON DELETE SET NULL;
+-- =================================
+-- 21-09-25
+-- =================================
+CREATE TABLE `abandoned_carts` (
+  `id` BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT,
+  `store_id` BIGINT(20) UNSIGNED DEFAULT NULL,
+  `customer_name` VARCHAR(255) DEFAULT NULL,
+  `customer_phone` VARCHAR(255) DEFAULT NULL,
+  `customer_address` TEXT,
+  `abandoned_item` TEXT DEFAULT NULL,
+  `shipping_cost` DECIMAL(10,4) NOT NULL DEFAULT 0.0000,
+  `discount` DECIMAL(10,4) NOT NULL DEFAULT 0.0000,
+  `subtotal` DECIMAL(10,4) NOT NULL DEFAULT 0.0000,
+  `total` DECIMAL(10,4) NOT NULL DEFAULT 0.0000,
+  `note` TEXT,
+  `created_at` TIMESTAMP NULL DEFAULT NULL,
+  `updated_at` TIMESTAMP NULL DEFAULT NULL,
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB
+  DEFAULT CHARSET=utf8mb4
+  COLLATE=utf8mb4_unicode_ci;
+
+
+=================================
+11-09-25
+=================================
+-- Create Accounts Table
+CREATE TABLE `accounts` (
+    `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `name` VARCHAR(255) NOT NULL,
+    `type` ENUM('asset','liability','equity','revenue','expense') NOT NULL,
+    `balance` DECIMAL(15,2) NOT NULL DEFAULT 0,
+    `created_at` TIMESTAMP NULL DEFAULT NULL,
+    `updated_at` TIMESTAMP NULL DEFAULT NULL,
+    PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Create Journal Entries Table
+CREATE TABLE `journal_entries` (
+    `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `entry_date` DATE NOT NULL,
+    `description` VARCHAR(255) DEFAULT NULL,
+    `created_at` TIMESTAMP NULL DEFAULT NULL,
+    `updated_at` TIMESTAMP NULL DEFAULT NULL,
+    PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Create Journal Entry Items Table
+CREATE TABLE `journal_entry_items` (
+    `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `journal_entry_id` BIGINT UNSIGNED NOT NULL,
+    `account_id` BIGINT UNSIGNED NOT NULL,
+    `type` ENUM('debit','credit') NOT NULL,
+    `amount` DECIMAL(15,2) DEFAULT NULL,
+    `created_at` TIMESTAMP NULL DEFAULT NULL,
+    `updated_at` TIMESTAMP NULL DEFAULT NULL,
+    PRIMARY KEY (`id`),
+    CONSTRAINT `fk_journal_entry` FOREIGN KEY (`journal_entry_id`) REFERENCES `journal_entries`(`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_account` FOREIGN KEY (`account_id`) REFERENCES `accounts`(`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+=================================
+10-09-25
+=================================
+CREATE TABLE `supplier_transactions` (
+  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `supplier_id` BIGINT UNSIGNED NOT NULL,
+  `type` ENUM('credit','debit') NOT NULL,
+  `amount` DECIMAL(10,4) DEFAULT NULL,
+  `previous_balance` DECIMAL(10,4) DEFAULT NULL,
+  `new_balance` DECIMAL(10,4) DEFAULT NULL,
+  `notes` TEXT DEFAULT NULL,
+  `created_at` TIMESTAMP NULL DEFAULT NULL,
+  `updated_at` TIMESTAMP NULL DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  CONSTRAINT `supplier_transactions_supplier_id_foreign`
+    FOREIGN KEY (`supplier_id`) REFERENCES `suppliers`(`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+=================================
+08-09-25
+=================================
+ALTER TABLE `purchase_items`
+ADD COLUMN `purchase_qty` INT NULL AFTER `sku`, ADD COLUMN `recived_qty` INT NULL AFTER `purchase_qty`;
+
+ALTER TABLE `purchases` ADD COLUMN `payment_mode` VARCHAR(90) NULL AFTER `due_amount`;
+
+=========16-06-25=============
+ALTER TABLE `sales` ADD `shipping_method` BIGINT NULL COMMENT '1=inside dhaka, 2=outside dhaka' AFTER `shipping_info`;
+
+ALTER TABLE `stores` ADD `carrybee_is_active` TINYINT NOT NULL DEFAULT '0' AFTER `setadfast_secret_key`, ADD `carrybee_store_id` VARCHAR(50) NULL AFTER `carrybee_is_active`, ADD `carrybee_email` VARCHAR(255) NULL AFTER `carrybee_store_id`, ADD `carrybee_password` VARCHAR(255) NULL AFTER `carrybee_email`, ADD `carrybee_access_token` VARCHAR(255) NULL AFTER `carrybee_password`;
+
+CREATE TABLE `carrybee_cities` (
+  `id` bigint(20) UNSIGNED NOT NULL,
+  `parent_id` bigint(20) NOT NULL,
+  `name` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `created_at` timestamp NULL DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+
+ALTER TABLE `carrybee_cities`
+  ADD PRIMARY KEY (`id`);
+
+ALTER TABLE `carrybee_cities`
+  MODIFY `id` bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT;
+COMMIT;
+
+CREATE TABLE `carrybee_zones` (
+  `id` bigint(20) UNSIGNED NOT NULL,
+  `parent_id` bigint(20) NOT NULL,
+  `city_id` bigint(20) NOT NULL,
+  `name` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `created_at` timestamp NULL DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+ALTER TABLE `carrybee_zones`
+  ADD PRIMARY KEY (`id`);
+
+ALTER TABLE `carrybee_zones`
+  MODIFY `id` bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT;
+COMMIT;
+
+ALTER TABLE `sales` ADD `is_sent_to_courier` TINYINT NOT NULL DEFAULT '0' AFTER `courier_api_response`;
+
+ALTER TABLE `couriers` ADD `cod_charge_percentage` VARCHAR(20) NULL AFTER `status`;
+
+ALTER TABLE `sales` ADD `c_delivery_charge` DECIMAL(10,4) NOT NULL DEFAULT '0' AFTER `due`, ADD `cod_charge` DECIMAL(10,4) NOT NULL DEFAULT '0' AFTER `c_delivery_charge`;
+
+ALTER TABLE `sales` ADD `total_delivery_fee` DECIMAL(10,4) NOT NULL DEFAULT '0' AFTER `cod_charge`;
+
+
+=========24-05-25=============
+ALTER TABLE `stores` DROP `pathao_store_id`;
+
+ALTER TABLE `stores` ADD `pathao_is_active` TINYINT NOT NULL DEFAULT '0' AFTER `status`, ADD `pathao_access_token` LONGTEXT NULL AFTER `pathao_is_active`, ADD `pathao_refresh_token` LONGTEXT NULL AFTER `pathao_access_token`, ADD `pathao_client_id` VARCHAR(255) NULL AFTER `pathao_refresh_token`, ADD `pathao_client_secret` TINYTEXT NULL AFTER `pathao_client_id`, ADD `pathao_username` VARCHAR(255) NULL AFTER `pathao_client_secret`, ADD `pathao_password` VARCHAR(255) NULL AFTER `pathao_username`, ADD `pathao_store_id` VARCHAR(100) NULL AFTER `pathao_password`;
+
+
+ALTER TABLE `stores` ADD `is_steadfast_active` TINYINT NOT NULL DEFAULT '0' AFTER `pathao_store_id`, ADD `steadfast_api_key` VARCHAR(255) NULL AFTER `is_steadfast_active`, ADD `setadfast_secret_key` VARCHAR(255) NULL AFTER `steadfast_api_key`;
+
+
+ALTER TABLE `sales` ADD `courier_tracking_code` VARCHAR(255) NULL AFTER `consignment_id`;
+
+DROP TABLE `courier_settings`
+
+=========22-05-25=============
+ALTER TABLE `sales`
+  DROP `is_return_received`,
+  DROP `received_time`;
+
+ALTER TABLE `sales` ADD `status_reason` VARCHAR(255) NULL AFTER `status`;
+
+
+CREATE TABLE `return_receiveds` (
+  `id` bigint(20) UNSIGNED NOT NULL,
+  `sale_id` bigint(20) NOT NULL,
+  `is_temp` tinyint(4) NOT NULL DEFAULT 1,
+  `created_at` timestamp NULL DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+ALTER TABLE `return_receiveds`
+  ADD PRIMARY KEY (`id`);
+
+
+ALTER TABLE `return_receiveds`
+  MODIFY `id` bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT;
+COMMIT;
+
+=========19-05-25=============
+ALTER TABLE `sales` ADD `source` VARCHAR(100) NULL AFTER `store_id`;
+
+ALTER TABLE `ims_01`.`sales` ADD INDEX `sales_shipping_info_foreign` (`shipping_info`);
+
+
+
+
+=========17-05-25=============
+
+ALTER TABLE `sale_items` ADD CONSTRAINT `sale_items_sale_id_foreign` FOREIGN KEY (`sale_id`) REFERENCES `sales`(`id`) ON DELETE CASCADE ON UPDATE RESTRICT;
+
+ALTER TABLE `sales` ADD `assigned_to` BIGINT NULL AFTER `courier_api_response`;
+
+ALTER TABLE `stores` ADD `ep_order_create` VARCHAR(255) NULL AFTER `ep_orders`, ADD `ep_order_update` VARCHAR(255) NULL AFTER `ep_order_create`, ADD `ep_order_delete` VARCHAR(255) NULL AFTER `ep_order_update`;
+
+ALTER TABLE `stores` ADD `ep_order_status` VARCHAR(255) NULL AFTER `ep_order_delete`, ADD `ep_order_bulk_status` VARCHAR(255) NULL AFTER `ep_order_status`;
+
+ALTER TABLE `sales` ADD `customer_id` BIGINT NULL AFTER `p_id`;
+
+
+=========08-05-25=============
+
+CREATE TABLE `courier_settings` (
+  `id` bigint(20) UNSIGNED NOT NULL,
+  `pathao_is_active` tinyint(4) NOT NULL DEFAULT 0,
+  `pathao_access_token` longtext COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `pathao_refresh_token` longtext COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `pathao_client_id` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `pathao_client_secret` text COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `pathao_username` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `pathao_password` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `pathao_store_id` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `created_at` timestamp NULL DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+
+INSERT INTO `courier_settings` (`id`, `pathao_is_active`, `pathao_access_token`, `pathao_refresh_token`, `pathao_client_id`, `pathao_client_secret`, `pathao_username`, `pathao_password`, `pathao_store_id`, `created_at`, `updated_at`) VALUES
+(1, 1, 'eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiJ9.eyJhdWQiOiIyNjQyIiwianRpIjoiODg2MTg4YjU2YWMxM2E0ODMzYjg2NzFkNGE3ODRhOTU1OTViNjlhNzFiODg5ODcxYzk3ZGEyNDIwN2YxNjZjYmZhZmU3N2IzZTkyMWMyNWUiLCJpYXQiOjE3NDcwNDk1MjEuODc0MDcyLCJuYmYiOjE3NDcwNDk1MjEuODc0MDc1LCJleHAiOjE3NTQ4MjU1MjEuNzk1MDQ2LCJzdWIiOiIxMDI1NzEiLCJzY29wZXMiOltdfQ.Lbjk_2AliK3r067VsCnsVOl1ZtAlDbvQGhNfefWNtFWW2PqjuHWMWT1c8BSlrTM8PWVQ2XWTmmdFUnw6f7JQc0cQF7dG6xBHLsL6Ala08loS17BmS8kOHIL__Q__cCxMUqoyVir_OK-Zeq-wTa49ZTMdnb3xIY1A5h0-PjmrbrnIYtHdiEwR80OXO5SrUlCHBU71OGW8-xz7xI000mQ0WKuBo1bLflfAZ7ncK6qwP7rWnqXOWgvCcgUL2MSnRNkLBVXtHWl6C3dwCBxG3kSrgI39pjeVCjfx4xe8KFKM221WCQaYIB3K_FJecFAeMRF-mPf8zXUekUW4Nz_Kw-RcUvvPe9jEGRQPBZx9XATBqGm6jS7cJ2XAkTPAOIWF7JI7_wYnWjHwhMyuuAoGVE0NEOLdvE9qErGSz791f6ayB1e2kGnFng6XeC03CDa2LRXG0XnOdtpn1hsAuLbUhhzW4yIujND7IzjhDHObfwTP6nKJIcdSbQB_NMWQ_kFj6nWxTRCVqvR9cUkp8Xs89Fopi7SCzRJp3Qp8zfR2LdjiCk5bPvflAc9NeXEsJlRsqjtM44nFPNGEuyM7sBOUCaVEO2mcT_Un-MdKWdBzL2G9--b6vcRG308A5CGoJ5XNsSwydKJ2IbMpSOZU3YPJc63VtqTPqka3IVBW_BWFIiMBTDI', 'def50200f9c8f94e955bece5d30f9da97443d785eb80700b6620b49290eb0505010e0db4f122068ebff92dec8c8a9f5d403c934582db13f6b29d7c009caa2479d7265ea4d04a524e64efd0034cd4b134afdc6a23c32409c6d9073cc2858944520e8cd766965b8dfcddd9ef9b5c8f2dfec97cc27362cc4f594dcff33c03e543463f36f83c974d0f54944fe01db41f162c0c0c34524d4a938a37b11b6fb49d0c6107197db37a967290f279d4e9877b650697054dd434dd9d56e41bd6fedf060828488527a2554a0a001a435d906c424df769f46ead2211146977ffe872aec3aab5ba71095f23fff1fa13b6c93db93456feb2d2c9815cafbcca3b4f608614e3f3f8dc9b90e7ae33777e2be8b1b882ef21a587d2a01f3c354653c6f1b19ad8ee534d3e73a7161b4466c5d6989c788162489cb1e6e6d52ecab4b92ca5f381feef9792dd813db8ce9d4ead5755046b4aa5b1ada3eee2c31b83a17c4947a9b8b29cec500dc81fec2fe818e0d5', 'WPe9rA8aLy', '5APjYb3dMBjjhGfGjKwW59c76tR29iypGk1qYYZT', 'sajjatmd802@gmail.com', '*Oth0r&UnNm3', '50774', NULL, '2025-05-12 11:31:20');
+
+
+CREATE TABLE `parcel_handovers` (
+  `id` bigint(20) UNSIGNED NOT NULL,
+  `sale_id` bigint(20) NOT NULL,
+  `is_temp` tinyint(4) NOT NULL DEFAULT 1,
+  `created_at` timestamp NULL DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+
+
+CREATE TABLE `pathao_cities` (
+  `id` bigint(20) UNSIGNED NOT NULL,
+  `parent_id` bigint(20) NOT NULL,
+  `name` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `created_at` timestamp NULL DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+--
+-- Dumping data for table `pathao_cities`
+--
+
+INSERT INTO `pathao_cities` (`id`, `parent_id`, `name`, `created_at`, `updated_at`) VALUES
+(1, 52, 'Bagerhat', '2025-05-11 12:21:23', '2025-05-11 12:21:23'),
+(2, 62, 'Bandarban ', '2025-05-11 12:21:23', '2025-05-11 12:21:23'),
+(3, 34, 'Barguna ', '2025-05-11 12:21:23', '2025-05-11 12:21:23'),
+(4, 17, 'Barisal', '2025-05-11 12:21:23', '2025-05-11 12:21:23'),
+(5, 32, 'B. Baria', '2025-05-11 12:21:23', '2025-05-11 12:21:23'),
+(6, 53, 'Bhola', '2025-05-11 12:21:23', '2025-05-11 12:21:23'),
+(7, 9, 'Bogra', '2025-05-11 12:21:23', '2025-05-11 12:21:23'),
+(8, 8, 'Chandpur', '2025-05-11 12:21:23', '2025-05-11 12:21:23'),
+(9, 15, 'Chapainawabganj', '2025-05-11 12:21:23', '2025-05-11 12:21:23'),
+(10, 2, 'Chittagong', '2025-05-11 12:21:23', '2025-05-11 12:21:23'),
+(11, 61, 'Chuadanga', '2025-05-11 12:21:23', '2025-05-11 12:21:23'),
+(12, 11, 'Cox\'s Bazar', '2025-05-11 12:21:23', '2025-05-11 12:21:23'),
+(13, 5, 'Cumilla', '2025-05-11 12:21:23', '2025-05-11 12:21:23'),
+(14, 1, 'Dhaka', '2025-05-11 12:21:23', '2025-05-11 12:21:23'),
+(15, 35, 'Dinajpur', '2025-05-11 12:21:23', '2025-05-11 12:21:23'),
+(16, 18, 'Faridpur', '2025-05-11 12:21:23', '2025-05-11 12:21:23'),
+(17, 6, 'Feni', '2025-05-11 12:21:23', '2025-05-11 12:21:23'),
+(18, 38, 'Gaibandha', '2025-05-11 12:21:23', '2025-05-11 12:21:23'),
+(19, 22, 'Gazipur', '2025-05-11 12:21:23', '2025-05-11 12:21:23'),
+(20, 56, 'Gopalgonj ', '2025-05-11 12:21:23', '2025-05-11 12:21:23'),
+(21, 30, 'Habiganj', '2025-05-11 12:21:23', '2025-05-11 12:21:23'),
+(22, 41, 'Jamalpur', '2025-05-11 12:21:23', '2025-05-11 12:21:23'),
+(23, 19, 'Jashore', '2025-05-11 12:21:23', '2025-05-11 12:21:23'),
+(24, 27, 'Jhalokathi', '2025-05-11 12:21:23', '2025-05-11 12:21:23'),
+(25, 49, 'Jhenidah', '2025-05-11 12:21:23', '2025-05-11 12:21:23'),
+(26, 48, 'Joypurhat', '2025-05-11 12:21:23', '2025-05-11 12:21:23'),
+(27, 63, 'Khagrachari', '2025-05-11 12:21:23', '2025-05-11 12:21:23'),
+(28, 20, 'Khulna', '2025-05-11 12:21:23', '2025-05-11 12:21:23'),
+(29, 42, 'Kishoreganj', '2025-05-11 12:21:23', '2025-05-11 12:21:23'),
+(30, 55, 'Kurigram ', '2025-05-11 12:21:23', '2025-05-11 12:21:23'),
+(31, 28, 'Kushtia', '2025-05-11 12:21:23', '2025-05-11 12:21:23'),
+(32, 40, 'Lakshmipur', '2025-05-11 12:21:23', '2025-05-11 12:21:23'),
+(33, 57, 'Lalmonirhat ', '2025-05-11 12:21:23', '2025-05-11 12:21:23'),
+(34, 43, 'Madaripur', '2025-05-11 12:21:23', '2025-05-11 12:21:23'),
+(35, 60, 'Magura ', '2025-05-11 12:21:23', '2025-05-11 12:21:23'),
+(36, 16, 'Manikganj', '2025-05-11 12:21:23', '2025-05-11 12:21:23'),
+(37, 50, 'Meherpur', '2025-05-11 12:21:23', '2025-05-11 12:21:23'),
+(38, 12, 'Moulvibazar', '2025-05-11 12:21:23', '2025-05-11 12:21:23'),
+(39, 23, 'Munsiganj', '2025-05-11 12:21:23', '2025-05-11 12:21:23'),
+(40, 26, 'Mymensingh', '2025-05-11 12:21:23', '2025-05-11 12:21:23'),
+(41, 46, 'Naogaon', '2025-05-11 12:21:23', '2025-05-11 12:21:23'),
+(42, 54, 'Narail ', '2025-05-11 12:21:23', '2025-05-11 12:21:23'),
+(43, 21, 'Narayanganj', '2025-05-11 12:21:23', '2025-05-11 12:21:23'),
+(44, 47, 'Narshingdi', '2025-05-11 12:21:23', '2025-05-11 12:21:23'),
+(45, 14, 'Natore', '2025-05-11 12:21:23', '2025-05-11 12:21:23'),
+(46, 44, 'Netrakona', '2025-05-11 12:21:23', '2025-05-11 12:21:23'),
+(47, 39, 'Nilphamari', '2025-05-11 12:21:23', '2025-05-11 12:21:23'),
+(48, 7, 'Noakhali', '2025-05-11 12:21:23', '2025-05-11 12:21:23'),
+(49, 24, 'Pabna', '2025-05-11 12:21:23', '2025-05-11 12:21:23'),
+(50, 37, 'Panchagarh', '2025-05-11 12:21:23', '2025-05-11 12:21:23'),
+(51, 29, 'Patuakhali', '2025-05-11 12:21:23', '2025-05-11 12:21:23'),
+(52, 31, 'Pirojpur', '2025-05-11 12:21:23', '2025-05-11 12:21:23'),
+(53, 58, 'Rajbari ', '2025-05-11 12:21:23', '2025-05-11 12:21:23'),
+(54, 4, 'Rajshahi', '2025-05-11 12:21:23', '2025-05-11 12:21:23'),
+(55, 59, 'Rangamati ', '2025-05-11 12:21:23', '2025-05-11 12:21:23'),
+(56, 25, 'Rangpur', '2025-05-11 12:21:23', '2025-05-11 12:21:23'),
+(57, 51, 'Satkhira', '2025-05-11 12:21:23', '2025-05-11 12:21:23'),
+(58, 64, 'Shariatpur ', '2025-05-11 12:21:23', '2025-05-11 12:21:23'),
+(59, 33, 'Sherpur', '2025-05-11 12:21:23', '2025-05-11 12:21:23'),
+(60, 10, 'Sirajganj', '2025-05-11 12:21:23', '2025-05-11 12:21:23'),
+(61, 45, 'Sunamganj', '2025-05-11 12:21:23', '2025-05-11 12:21:23'),
+(62, 3, 'Sylhet', '2025-05-11 12:21:23', '2025-05-11 12:21:23'),
+(63, 13, 'Tangail', '2025-05-11 12:21:23', '2025-05-11 12:21:23'),
+(64, 36, 'Thakurgaon ', '2025-05-11 12:21:23', '2025-05-11 12:21:23');
+
+
+CREATE TABLE `pathao_zones` (
+  `id` bigint(20) UNSIGNED NOT NULL,
+  `parent_id` bigint(20) NOT NULL,
+  `city_id` bigint(20) NOT NULL,
+  `name` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `created_at` timestamp NULL DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+
+
+INSERT INTO `pathao_zones` (`id`, `parent_id`, `city_id`, `name`, `created_at`, `updated_at`) VALUES
+(1, 156, 52, 'Bagerhat Sadar', '2025-05-12 13:01:45', '2025-05-12 13:01:45'),
+(2, 594, 52, 'Chitalmari', '2025-05-12 13:01:45', '2025-05-12 13:01:45'),
+(3, 989, 52, 'Dacope', '2025-05-12 13:01:45', '2025-05-12 13:01:45'),
+(4, 595, 52, 'Fakirhat', '2025-05-12 13:01:45', '2025-05-12 13:01:45'),
+(5, 596, 52, 'Kachua', '2025-05-12 13:01:45', '2025-05-12 13:01:45'),
+(6, 593, 52, 'Mollahat', '2025-05-12 13:01:45', '2025-05-12 13:01:45'),
+(7, 868, 52, 'Mongla', '2025-05-12 13:01:45', '2025-05-12 13:01:45'),
+(8, 597, 52, 'Morelganj', '2025-05-12 13:01:45', '2025-05-12 13:01:45'),
+(9, 598, 52, 'Rampal', '2025-05-12 13:01:45', '2025-05-12 13:01:45'),
+(10, 599, 52, 'Rayenda', '2025-05-12 13:01:45', '2025-05-12 13:01:45'),
+(11, 984, 52, 'Sarankhola', '2025-05-12 13:01:45', '2025-05-12 13:01:45'),
+(12, 714, 62, 'Alikadam', '2025-05-12 13:01:45', '2025-05-12 13:01:45'),
+(13, 166, 62, 'Bandarban Sadar', '2025-05-12 13:01:45', '2025-05-12 13:01:45'),
+(14, 692, 62, 'Kalaghata', '2025-05-12 13:01:45', '2025-05-12 13:01:45'),
+(15, 696, 62, 'Lama', '2025-05-12 13:01:45', '2025-05-12 13:01:45'),
+(16, 1008, 62, 'Naikhong', '2025-05-12 13:01:45', '2025-05-12 13:01:45'),
+(17, 693, 62, 'Roanchhari', '2025-05-12 13:01:45', '2025-05-12 13:01:45'),
+(18, 695, 62, 'Thanchi', '2025-05-12 13:01:45', '2025-05-12 13:01:45'),
+(19, 931, 34, 'Amtali', '2025-05-12 13:01:46', '2025-05-12 13:01:46'),
+(20, 933, 34, 'Bamna', '2025-05-12 13:01:46', '2025-05-12 13:01:46'),
+(21, 135, 34, 'Barguna Sadar', '2025-05-12 13:01:46', '2025-05-12 13:01:46'),
+(22, 932, 34, 'Betagi', '2025-05-12 13:01:46', '2025-05-12 13:01:46'),
+(23, 934, 34, 'Patharghata', '2025-05-12 13:01:46', '2025-05-12 13:01:46'),
+(24, 930, 34, 'Taltoli', '2025-05-12 13:01:46', '2025-05-12 13:01:46'),
+(25, 911, 17, 'Agailzhara', '2025-05-12 13:01:46', '2025-05-12 13:01:46'),
+(26, 916, 17, 'Babuganj', '2025-05-12 13:01:46', '2025-05-12 13:01:46'),
+(27, 915, 17, 'Bakergonj', '2025-05-12 13:01:46', '2025-05-12 13:01:46'),
+(28, 914, 17, 'Banaripara', '2025-05-12 13:01:46', '2025-05-12 13:01:46'),
+(29, 1014, 17, 'Barisal Bandor Thana', '2025-05-12 13:01:46', '2025-05-12 13:01:46'),
+(30, 113, 17, 'Barisal Sadar', '2025-05-12 13:01:46', '2025-05-12 13:01:46'),
+(31, 910, 17, 'Gauronodi', '2025-05-12 13:01:46', '2025-05-12 13:01:46'),
+(32, 912, 17, 'Hizla', '2025-05-12 13:01:46', '2025-05-12 13:01:46'),
+(33, 909, 17, 'Kotowali', '2025-05-12 13:01:46', '2025-05-12 13:01:46'),
+(34, 607, 17, 'Mahendiganj', '2025-05-12 13:01:46', '2025-05-12 13:01:46'),
+(35, 913, 17, 'Muladi', '2025-05-12 13:01:46', '2025-05-12 13:01:46'),
+(36, 917, 17, 'Wazirpur Powrosova', '2025-05-12 13:01:46', '2025-05-12 13:01:46'),
+(37, 546, 32, 'Akhaura', '2025-05-12 13:01:47', '2025-05-12 13:01:47'),
+(38, 728, 32, 'Asugonj', '2025-05-12 13:01:47', '2025-05-12 13:01:47'),
+(39, 133, 32, 'Banchharampur', '2025-05-12 13:01:47', '2025-05-12 13:01:47'),
+(40, 748, 32, 'Bijoynagar', '2025-05-12 13:01:47', '2025-05-12 13:01:47'),
+(41, 547, 32, 'Brahamanbaria Sadar', '2025-05-12 13:01:47', '2025-05-12 13:01:47'),
+(42, 548, 32, 'Kasba', '2025-05-12 13:01:47', '2025-05-12 13:01:47'),
+(43, 549, 32, 'Nabinagar', '2025-05-12 13:01:47', '2025-05-12 13:01:47'),
+(44, 551, 32, 'Nasirnagar', '2025-05-12 13:01:47', '2025-05-12 13:01:47'),
+(45, 550, 32, 'Sarail', '2025-05-12 13:01:47', '2025-05-12 13:01:47'),
+(46, 157, 53, 'Bhola Sadar', '2025-05-12 13:01:47', '2025-05-12 13:01:47'),
+(47, 900, 53, 'Burhanuddin', '2025-05-12 13:01:47', '2025-05-12 13:01:47'),
+(48, 903, 53, 'Char fashion', '2025-05-12 13:01:47', '2025-05-12 13:01:47'),
+(49, 904, 53, 'Dokkhin aicha', '2025-05-12 13:01:47', '2025-05-12 13:01:47'),
+(50, 899, 53, 'Doulatkhan', '2025-05-12 13:01:47', '2025-05-12 13:01:47'),
+(51, 901, 53, 'Lalmohon', '2025-05-12 13:01:47', '2025-05-12 13:01:47'),
+(52, 902, 53, 'Tazumuddin', '2025-05-12 13:01:47', '2025-05-12 13:01:47'),
+(53, 753, 9, 'Adamdighi', '2025-05-12 13:01:48', '2025-05-12 13:01:48'),
+(54, 480, 9, 'Bogra - Gabtoli', '2025-05-12 13:01:48', '2025-05-12 13:01:48'),
+(55, 104, 9, 'Bogra Sadar', '2025-05-12 13:01:48', '2025-05-12 13:01:48'),
+(56, 756, 9, 'Dhunat', '2025-05-12 13:01:48', '2025-05-12 13:01:48'),
+(57, 719, 9, 'Dupchachia', '2025-05-12 13:01:48', '2025-05-12 13:01:48'),
+(58, 479, 9, 'Kahalu', '2025-05-12 13:01:48', '2025-05-12 13:01:48'),
+(59, 754, 9, 'Nandigram', '2025-05-12 13:01:48', '2025-05-12 13:01:48'),
+(60, 752, 9, 'Sariakandi', '2025-05-12 13:01:48', '2025-05-12 13:01:48'),
+(61, 1488, 9, 'Shahjahanpur', '2025-05-12 13:01:48', '2025-05-12 13:01:48'),
+(62, 751, 9, 'Shajahanpur-Bogra', '2025-05-12 13:01:48', '2025-05-12 13:01:48'),
+(63, 757, 9, 'Shantaher', '2025-05-12 13:01:48', '2025-05-12 13:01:48'),
+(64, 478, 9, 'Sherpur', '2025-05-12 13:01:48', '2025-05-12 13:01:48'),
+(65, 481, 9, 'Shibganj', '2025-05-12 13:01:48', '2025-05-12 13:01:48'),
+(66, 755, 9, 'Sonatola', '2025-05-12 13:01:48', '2025-05-12 13:01:48'),
+(67, 102, 8, 'Chandpur Sadar', '2025-05-12 13:01:48', '2025-05-12 13:01:48'),
+(68, 563, 8, 'Faridganj', '2025-05-12 13:01:48', '2025-05-12 13:01:48'),
+(69, 565, 8, 'Hayemchar', '2025-05-12 13:01:48', '2025-05-12 13:01:48'),
+(70, 564, 8, 'Haziganj', '2025-05-12 13:01:48', '2025-05-12 13:01:48'),
+(71, 566, 8, 'Kachua', '2025-05-12 13:01:48', '2025-05-12 13:01:48'),
+(72, 667, 8, 'Matlab', '2025-05-12 13:01:48', '2025-05-12 13:01:48'),
+(73, 749, 8, 'Matlab-Uttar', '2025-05-12 13:01:48', '2025-05-12 13:01:48'),
+(74, 567, 8, 'Shahrasti', '2025-05-12 13:01:48', '2025-05-12 13:01:48'),
+(75, 558, 15, 'Bholahat', '2025-05-12 13:01:49', '2025-05-12 13:01:49'),
+(76, 111, 15, 'Chapainawabganj Sadar', '2025-05-12 13:01:49', '2025-05-12 13:01:49'),
+(77, 508, 15, 'Gomastapur', '2025-05-12 13:01:49', '2025-05-12 13:01:49'),
+(78, 559, 15, 'Nachole', '2025-05-12 13:01:49', '2025-05-12 13:01:49'),
+(79, 509, 15, 'Shibganj', '2025-05-12 13:01:49', '2025-05-12 13:01:49'),
+(80, 78, 2, 'Akbarsha', '2025-05-12 13:01:49', '2025-05-12 13:01:49'),
+(81, 434, 2, 'Anawara', '2025-05-12 13:01:49', '2025-05-12 13:01:49'),
+(82, 69, 2, 'Andarkilla', '2025-05-12 13:01:49', '2025-05-12 13:01:49'),
+(83, 453, 2, 'Anowara', '2025-05-12 13:01:49', '2025-05-12 13:01:49'),
+(84, 83, 2, 'Bakoliya thana', '2025-05-12 13:01:49', '2025-05-12 13:01:49'),
+(85, 459, 2, 'Bashkhali', '2025-05-12 13:01:49', '2025-05-12 13:01:49'),
+(86, 80, 2, 'Bayazid', '2025-05-12 13:01:49', '2025-05-12 13:01:49'),
+(87, 681, 2, 'Boalkhali', '2025-05-12 13:01:49', '2025-05-12 13:01:49'),
+(88, 1027, 2, 'Bondor', '2025-05-12 13:01:49', '2025-05-12 13:01:49'),
+(89, 1015, 2, 'Chandanaish', '2025-05-12 13:01:49', '2025-05-12 13:01:49'),
+(90, 375, 2, 'Chandgaon', '2025-05-12 13:01:49', '2025-05-12 13:01:49'),
+(91, 79, 2, 'Chawkbazar (Chattogram)', '2025-05-12 13:01:49', '2025-05-12 13:01:49'),
+(92, 460, 2, 'CTG - Lohagara', '2025-05-12 13:01:49', '2025-05-12 13:01:49'),
+(93, 1032, 2, 'Dohajari', '2025-05-12 13:01:49', '2025-05-12 13:01:49'),
+(94, 86, 2, 'Double mooring', '2025-05-12 13:01:49', '2025-05-12 13:01:49'),
+(95, 400, 2, 'East Joara', '2025-05-12 13:01:49', '2025-05-12 13:01:49'),
+(96, 405, 2, 'Enayet bazar', '2025-05-12 13:01:49', '2025-05-12 13:01:49'),
+(97, 73, 2, 'EPZ', '2025-05-12 13:01:49', '2025-05-12 13:01:49'),
+(98, 417, 2, 'Fatikchhari', '2025-05-12 13:01:49', '2025-05-12 13:01:49'),
+(99, 75, 2, 'Halishahar', '2025-05-12 13:01:49', '2025-05-12 13:01:49'),
+(100, 81, 2, 'Hathazari', '2025-05-12 13:01:49', '2025-05-12 13:01:49'),
+(101, 993, 2, 'Karnophuli', '2025-05-12 13:01:49', '2025-05-12 13:01:49'),
+(102, 716, 2, 'Keranihat', '2025-05-12 13:01:49', '2025-05-12 13:01:49'),
+(103, 84, 2, 'Khulshi', '2025-05-12 13:01:49', '2025-05-12 13:01:49'),
+(104, 364, 2, 'Kotowali Chittagong', '2025-05-12 13:01:49', '2025-05-12 13:01:49'),
+(105, 987, 2, 'Kotwali (Chattogram)', '2025-05-12 13:01:49', '2025-05-12 13:01:49'),
+(106, 70, 2, 'Lalkhan Bazar', '2025-05-12 13:01:49', '2025-05-12 13:01:49'),
+(107, 87, 2, 'Mirsharai', '2025-05-12 13:01:49', '2025-05-12 13:01:49'),
+(108, 685, 2, 'Nasirabad', '2025-05-12 13:01:49', '2025-05-12 13:01:49'),
+(109, 703, 2, 'Nazirhat', '2025-05-12 13:01:49', '2025-05-12 13:01:49'),
+(110, 72, 2, 'New Market CTG', '2025-05-12 13:01:49', '2025-05-12 13:01:49'),
+(111, 986, 2, 'Pahartali', '2025-05-12 13:01:49', '2025-05-12 13:01:49'),
+(112, 333, 2, 'Panchlaish ctg', '2025-05-12 13:01:49', '2025-05-12 13:01:49'),
+(113, 457, 2, 'Patia', '2025-05-12 13:01:49', '2025-05-12 13:01:49'),
+(114, 378, 2, 'Rangunia', '2025-05-12 13:01:49', '2025-05-12 13:01:49'),
+(115, 68, 2, 'Raozan', '2025-05-12 13:01:49', '2025-05-12 13:01:49'),
+(116, 365, 2, 'Sadarghat (Chattogram)', '2025-05-12 13:01:49', '2025-05-12 13:01:49'),
+(117, 705, 2, 'Sandwip', '2025-05-12 13:01:49', '2025-05-12 13:01:49'),
+(118, 371, 2, 'Satkaniya', '2025-05-12 13:01:49', '2025-05-12 13:01:49'),
+(119, 420, 2, 'Sitakunda', '2025-05-12 13:01:49', '2025-05-12 13:01:49'),
+(120, 1026, 2, 'Vatiary', '2025-05-12 13:01:49', '2025-05-12 13:01:49'),
+(121, 730, 2, 'Zorarganj', '2025-05-12 13:01:49', '2025-05-12 13:01:49'),
+(122, 647, 61, 'Alamdanga', '2025-05-12 13:01:50', '2025-05-12 13:01:50'),
+(123, 165, 61, 'Chuadanga Sadar', '2025-05-12 13:01:50', '2025-05-12 13:01:50'),
+(124, 591, 61, 'Damurhuda', '2025-05-12 13:01:50', '2025-05-12 13:01:50'),
+(125, 968, 61, 'Darshana', '2025-05-12 13:01:50', '2025-05-12 13:01:50'),
+(126, 592, 61, 'Doulatganj', '2025-05-12 13:01:50', '2025-05-12 13:01:50'),
+(127, 646, 61, 'Jiban nagar', '2025-05-12 13:01:50', '2025-05-12 13:01:50'),
+(128, 107, 11, 'Chakaria', '2025-05-12 13:01:50', '2025-05-12 13:01:50'),
+(129, 106, 11, 'Cox\'s bazar Sadar', '2025-05-12 13:01:50', '2025-05-12 13:01:50'),
+(130, 898, 11, 'Eidgah', '2025-05-12 13:01:50', '2025-05-12 13:01:50'),
+(131, 638, 11, 'Kutubdia', '2025-05-12 13:01:50', '2025-05-12 13:01:50'),
+(132, 896, 11, 'Moheshkhali', '2025-05-12 13:01:50', '2025-05-12 13:01:50'),
+(133, 560, 11, 'Pakua', '2025-05-12 13:01:50', '2025-05-12 13:01:50'),
+(134, 561, 11, 'Ramu', '2025-05-12 13:01:50', '2025-05-12 13:01:50'),
+(135, 897, 11, 'Teknaf', '2025-05-12 13:01:50', '2025-05-12 13:01:50'),
+(136, 562, 11, 'Ukhia', '2025-05-12 13:01:50', '2025-05-12 13:01:50'),
+(137, 2019, 5, 'Adarsha Sadar', '2025-05-12 13:01:50', '2025-05-12 13:01:50'),
+(138, 534, 5, 'Barura', '2025-05-12 13:01:50', '2025-05-12 13:01:50'),
+(139, 738, 5, 'Batakandi', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(140, 91, 5, 'B.Para', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(141, 92, 5, 'B. Para - Burichang', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(142, 98, 5, 'Chandina', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(143, 97, 5, 'Chauddagram', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(144, 1497, 5, 'Chayfullakandi', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(145, 732, 5, 'Comilla Companigonj', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(146, 741, 5, 'Cumilla Cantonment', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(147, 93, 5, 'Cumilla Sadar', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(148, 734, 5, 'Cumilla Sadar Dakkhin ', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(149, 545, 5, 'Daudkandi', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(150, 1528, 5, 'Delivery Cumilla City A', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(151, 1529, 5, 'Delivery Cumilla City B', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(152, 99, 5, 'Devidwar', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(153, 736, 5, 'Eliotgonj', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(154, 1496, 5, 'Farry Ghat', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(155, 737, 5, 'Gouripur', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(156, 96, 5, 'Homna', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(157, 2020, 5, 'Kangshanagar ', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(158, 731, 5, 'Kotbari', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(159, 94, 5, 'Laksam', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(160, 735, 5, 'Lalmai', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(161, 740, 5, 'Meghna ', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(162, 552, 5, 'Mia-Bazar', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(163, 733, 5, 'Monohorgonj', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(164, 2034, 5, 'Moynamoti', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(165, 103, 5, 'Muddafarganj', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(166, 553, 5, 'Muradnagar', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(167, 95, 5, 'Nangolkot', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(168, 2021, 5, 'Nimshar', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(169, 1494, 5, 'Ruposhdi', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(170, 1495, 5, 'Sonarampur', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(171, 739, 5, 'Titash', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(172, 298, 1, '60 feet', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(173, 1070, 1, 'Abdullahpur Uttara', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(174, 1066, 1, 'Abul Hotel', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(175, 52, 1, 'Adabor', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(176, 1094, 1, 'Adarsha Nagar - Kutubpur', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(177, 300, 1, 'Aftab Nagar', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(178, 1764, 1, 'Aganagar', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(179, 17, 1, 'Agargaon', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(180, 1108, 1, 'Agargaon-Taltola', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(181, 1757, 1, 'Akran Bazar', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(182, 1465, 1, 'Amin Bazar', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(183, 1765, 1, 'Amritopur', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(184, 1749, 1, 'Amtola', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(185, 317, 1, 'Arambag', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(186, 965, 1, 'Ashkona', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(187, 1538, 1, 'Ashulia Bazar', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(188, 1041, 1, 'azampur (Uttara)', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(189, 55, 1, 'Azimpur (Lalbag)', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(190, 30, 1, 'Badda', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(191, 312, 1, 'Baily Road', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(192, 1476, 1, 'Baipail', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(193, 274, 1, 'Bakshi Bazar', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(194, 1466, 1, 'Bakurta', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(195, 292, 1, 'Balughat', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(196, 1, 1, 'Banani', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(197, 181, 1, 'Banani DOHS', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(198, 1763, 1, 'banani hq', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(199, 24, 1, 'Banasree (Block A-G)', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(200, 1058, 1, 'Banasree (Block H-J)', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(201, 40, 1, 'Bangla bazar', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(202, 355, 1, 'Banglamotor', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(203, 250, 1, 'Bangshal', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(204, 1531, 1, 'Bank Colony, Savar', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(205, 958, 1, 'Baridhara Diplomatic Zone', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(206, 959, 1, 'Baridhara DOHS', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(207, 960, 1, 'Baridhara J Block', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(208, 1747, 1, 'Barobaria', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(209, 1477, 1, 'Baroipara', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(210, 303, 1, 'Bashabo', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(211, 6, 1, 'Bashundhara R/A', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(212, 176, 1, 'Bawnia', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(213, 1138, 1, 'Begunbari', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(214, 1132, 1, 'Benaroshi Polli', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(215, 1169, 1, 'Benaroshi polli Blok A', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(216, 1170, 1, 'Benaroshi polli Blok B,C', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(217, 1171, 1, 'Benaroshi polli Blok D', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(218, 981, 1, 'Beraid', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(219, 1554, 1, 'Bibir Bagicha', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(220, 1167, 1, 'Block A,B, Mirpur 6', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(221, 1154, 1, 'Block A, C, Mirpur 11', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(222, 1155, 1, 'Block B, D, Mirpur 11', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(223, 1166, 1, 'Block D,E , Mirpur 6', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(224, 1165, 1, 'Block-E, Mirpur 12', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(225, 1759, 1, 'Bolivodro', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(226, 1503, 1, 'Borobag', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(227, 964, 1, 'Boro Moghbazar', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(228, 1499, 1, 'Bosila', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(229, 1785, 1, 'Brahmonkitta', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(230, 351, 1, 'BUET', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(231, 1168, 1, 'Bulk Merchant', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(232, 972, 1, 'Central Road', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(233, 1478, 1, 'Chakraborty', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(234, 1539, 1, 'Charabag, Ashulia', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(235, 630, 1, 'ChawkBazar (Dhaka)', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(236, 1766, 1, 'Chunkutia', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(237, 15, 1, 'Dakshinkhan', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(238, 287, 1, 'Darussalam', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(239, 245, 1, 'Demra', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(240, 1533, 1, 'Deogao, Savar', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(241, 342, 1, 'Dhaka cantonment', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(242, 1056, 1, 'Dhaka Medical', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(243, 1501, 1, 'Dhaka Uddyan', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(244, 200, 1, 'Dhaka University', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(245, 1744, 1, 'Dhamrai', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(246, 1016, 1, 'Dhamrai , Savar', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(247, 62, 1, 'Dhanmondi', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(248, 1552, 1, 'Dholaipar', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(249, 979, 1, 'Dholpur', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(250, 264, 1, 'Dhonia', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(251, 1745, 1, 'Dhulivita', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(252, 1045, 1, 'Diabari', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(253, 966, 1, 'DIT Road', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(254, 1948, 1, 'Document-Central', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(255, 1075, 1, 'Dohar', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(256, 23, 1, 'ECB', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(257, 967, 1, 'Elephant Road', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(258, 1479, 1, 'EPZ', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(259, 1079, 1, 'Equria Thana', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(260, 311, 1, 'Eskaton', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(261, 1149, 1, 'Estern Housing', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(262, 1131, 1, 'Extension Pallabi', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(263, 13, 1, 'Faidabad', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(264, 978, 1, 'Faridabad', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(265, 46, 1, 'Farmgate', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(266, 1469, 1, 'Fulbariya', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(267, 293, 1, 'Gabtoli', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(268, 42, 1, 'Gandaria', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(269, 1537, 1, 'Ganda, Savar', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(270, 1767, 1, 'GhatarChar', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(271, 1097, 1, 'Giridhara Abashik', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(272, 1541, 1, 'Gobindopur', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(273, 1768, 1, 'Golam Bazar', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(274, 254, 1, 'Gopibagh', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(275, 308, 1, 'Goran', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(276, 1062, 1, 'Gulbagh', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(277, 35, 1, 'Gulisthan', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(278, 4, 1, 'Gulshan 1', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(279, 5, 1, 'Gulshan 2', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(280, 1769, 1, 'Hasnabad', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(281, 213, 1, 'Hatirpool', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(282, 56, 1, 'Hazaribagh', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(283, 1467, 1, 'Hemayetpur', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(284, 1043, 1, 'house building', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(285, 1935, 1, 'Huzurbari Gate', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(286, 1035, 1, 'Ibrahimpur', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(287, 1984, 1, 'Islambag', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(288, 257, 1, 'Islampur', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(289, 243, 1, 'Islampur (Dhamrai)', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(290, 1520, 1, 'Jahangirnagar, Savar', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(291, 1473, 1, 'Jamgora', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(292, 1054, 1, 'Jhauchor', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(293, 61, 1, 'Jigatola', '2025-05-12 13:01:51', '2025-05-12 13:01:51'),
+(294, 1063, 1, 'Joardar Lane', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(295, 1934, 1, 'Jonopoth More Bus Stop', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(296, 1150, 1, 'Journalist Residential Area', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(297, 977, 1, 'Jurain', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(298, 980, 1, 'Kadamtoli', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(299, 63, 1, 'Kalabagan', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(300, 1491, 1, 'kalachadpur', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(301, 1746, 1, 'Kalampur', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(302, 1771, 1, 'Kalindi', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(303, 64, 1, 'Kallyanpur', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(304, 252, 1, 'Kamalapur', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(305, 655, 1, 'Kamranggirchar', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(306, 1938, 1, 'Karatitola', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(307, 1556, 1, 'Katashur', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(308, 1536, 1, 'Katghora, Savar', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(309, 59, 1, 'Kathalbagan', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(310, 1750, 1, 'Kawalipara', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(311, 16, 1, 'Kawla', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(312, 58, 1, 'Kawran Bazar', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(313, 286, 1, 'Kazipara', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(314, 66, 1, 'Keraniganj', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(315, 1772, 1, 'Keraniganj Abdullahpur', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(316, 1773, 1, 'Keraniganj Atibazar', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(317, 1774, 1, 'Keraniganj BoshundhoraRiverview ', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(318, 1770, 1, 'Keraniganj Kaliganj', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(319, 1077, 1, 'Keraniganj Model Thana', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(320, 1775, 1, 'Keraniganj Rajendrapur', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(321, 1776, 1, 'Khejurbag', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(322, 29, 1, 'Khilgaon', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(323, 178, 1, 'Khilkhet', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(324, 1777, 1, 'Kholamura', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(325, 1748, 1, 'Khorarchar', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(326, 290, 1, 'Kochukhet', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(327, 1778, 1, 'Kodomtoli.', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(328, 1779, 1, 'Kolatia', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(329, 1756, 1, 'Kolma', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(330, 1780, 1, 'Konakhola', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(331, 247, 1, 'Konapara', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(332, 239, 1, 'Kotwali (Dhaka)', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(333, 177, 1, 'Kuril', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(334, 1551, 1, 'Kutubkhali', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(335, 260, 1, 'Lakshmibazar', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(336, 57, 1, 'Lalbag', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(337, 1036, 1, 'Lalkuthi', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(338, 1498, 1, 'Lalmatia', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(339, 1540, 1, 'LaxmiBazar', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(340, 1102, 1, 'london market', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(341, 1140, 1, 'lost', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(342, 1157, 1, 'Love Road, Mirpur-2', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(343, 1093, 1, 'Madani nagar', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(344, 1065, 1, 'Malibagh  Baganbari', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(345, 1060, 1, 'Malibagh College Road', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(346, 1061, 1, 'Malibagh Lane', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(347, 1064, 1, 'Malibagh Pabna Colony', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(348, 1937, 1, 'Maloncho Road', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(349, 971, 1, 'Manda', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(350, 337, 1, 'Manikdi', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(351, 251, 1, 'Manik Nagar', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(352, 1158, 1, 'Masjid Market, Mirpur 2', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(353, 291, 1, 'Matikata', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(354, 255, 1, 'Matuail', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(355, 1134, 1, 'Mazar road', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(356, 1099, 1, 'Middle Rosulbag', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(357, 1553, 1, 'Mirhazirbag', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(358, 171, 1, 'Mirpur 1', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(359, 19, 1, 'Mirpur 10', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(360, 20, 1, 'Mirpur 11', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(361, 1156, 1, 'Mirpur 11 Lalmatia', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(362, 280, 1, 'Mirpur 12', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(363, 1163, 1, 'Mirpur 12 Block A,C', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(364, 1164, 1, 'Mirpur 12 Block-Dhak, B', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(365, 1176, 1, 'Mirpur 12 Block Ta', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(366, 717, 1, 'Mirpur 13', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(367, 21, 1, 'Mirpur 14', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(368, 1151, 1, 'Mirpur 1 Market Area', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(369, 22, 1, 'Mirpur 2', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(370, 283, 1, 'Mirpur 6', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(371, 1172, 1, 'Mirpur 6 (Block C)', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(372, 475, 1, 'Mirpur 7', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(373, 1159, 1, 'Mirpur Cantonment', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(374, 1174, 1, 'Mirpur Cantonment (Ave new 3 )', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(375, 281, 1, 'Mirpur DOHS', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(376, 1173, 1, 'Mirpur DOHS (Ave new 2)', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(377, 1175, 1, 'Mirpur DOHS (Ave New 9)', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(378, 1161, 1, 'Mirpur-Rupnagar', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(379, 315, 1, 'Modhubag', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(380, 32, 1, 'Mogbazar', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(381, 2, 1, 'Mohakhali', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(382, 11, 1, 'Mohakhali DOHS', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(383, 50, 1, 'Mohammadpur', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(384, 233, 1, 'Monipur', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(385, 1101, 1, 'Monumia Market', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(386, 34, 1, 'Motijheel', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(387, 307, 1, 'Mugda', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(388, 1096, 1, 'mukti nagar', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(389, 182, 1, 'Nadda', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(390, 10, 1, 'Nakhalpara', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(391, 1074, 1, 'Nakhal para', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(392, 1095, 1, 'narayanpur - keshobpur', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(393, 266, 1, 'Narinda', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(394, 627, 1, 'Nawabganj (Dhaka)', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(395, 1076, 1, 'Nawabganj (Dohar)', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(396, 259, 1, 'Nawabpur', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(397, 41, 1, 'Naya Bazar', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(398, 1139, 1, 'Nayanagar', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(399, 205, 1, 'Nazim Uddin Road', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(400, 36, 1, 'Nazira Bazar', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(401, 60, 1, 'New Elephant Road', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(402, 201, 1, 'New Market', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(403, 1055, 1, 'new paltan azimpur', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(404, 1942, 1, 'New Town R/A ', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(405, 9, 1, 'Niketan', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(406, 8, 1, 'Nikunja', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(407, 961, 1, 'Nikunja 2', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(408, 210, 1, 'Nilkhet', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(409, 1092, 1, 'Nimaikishori', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(410, 1470, 1, 'Nischintapur', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(411, 1482, 1, 'Nobinagar', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(412, 1500, 1, 'Nobodoy', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(413, 1471, 1, 'Norosinhopur', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(414, 1557, 1, 'North Badda', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(415, 1113, 1, 'North Sanarpar', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(416, 179, 1, 'Notun Bazar', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(417, 1484, 1, 'Noyarhat', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(418, 1067, 1, 'Noyatola road', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(419, 316, 1, 'Nurerchala', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(420, 2035, 1, 'On-Demand', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(421, 1009, 1, 'On-demand  transfer', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(422, 18, 1, 'Paikpara', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(423, 1534, 1, 'Pakiza, Savar', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(424, 975, 1, 'Pallabi', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(425, 1160, 1, 'Pallabi Residential area', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(426, 1481, 1, 'Palli Bidyut', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(427, 33, 1, 'Paltan', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(428, 750, 1, 'Panthapath', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(429, 1939, 1, 'Paterbag', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(430, 2016, 1, 'Pathao Central FTL', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(431, 2017, 1, 'Pathao Central LTL', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(432, 973, 1, 'Pirerbagh', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(433, 1480, 1, 'Polashbari', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(434, 1940, 1, 'Polashpur', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(435, 1530, 1, 'Radio Colony, Savar', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(436, 1535, 1, 'Rajashon, Savar', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(437, 1042, 1, 'rajlakkhi market', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(438, 28, 1, 'Rampura', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(439, 324, 1, 'ranavola', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(440, 244, 1, 'Rayerbag', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(441, 1071, 1, 'Rayer Bazar', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(442, 1137, 1, 'Razarbag Police line', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(443, 1543, 1, 'Rohitpur', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(444, 974, 1, 'Rupnagar', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(445, 258, 1, 'Sadarghat (Dhaka)', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(446, 1941, 1, 'Saddam Market', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(447, 1472, 1, 'Sarkar Market', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(448, 1754, 1, 'Savar Bazar', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(449, 1046, 1, 'Savar-Nabinagar', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(450, 1755, 1, 'Savar Thana Road', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(451, 39, 1, 'Saydabad', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(452, 1936, 1, 'Sayedabad Bus Terminal', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(453, 173, 1, 'Senpara', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(454, 1502, 1, 'Senpara Parbata', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(455, 1162, 1, 'Shagufta Block-D', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(456, 1135, 1, 'Shah Ali Bag', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(457, 199, 1, 'Shahbag', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(458, 1550, 1, 'Shahid Faruk Road', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(459, 957, 1, 'Shahid Nagar', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(460, 180, 1, 'Shahjadpur', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(461, 318, 1, 'Shajahanpur', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(462, 976, 1, 'shampur', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(463, 38, 1, 'Shanir Akhra', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(464, 1072, 1, 'shankar', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(465, 26, 1, 'Shantinagar', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(466, 302, 1, 'Shegunbagicha', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(467, 1542, 1, 'Sheikhdi', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(468, 1152, 1, 'Sheikh Rasel Park', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(469, 1037, 1, 'Sher-e Bangla Nagar', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(470, 1133, 1, 'Sher-E-Bangla National Cricket Stadium', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(471, 174, 1, 'Shewrapara', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(472, 306, 1, 'Shiddeshwari', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(473, 1100, 1, 'Shimrail', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(474, 1474, 1, 'Shimultola Jamgora', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(475, 1532, 1, 'Shimultola, Savar', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(476, 1128, 1, 'Shishu Mela', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(477, 304, 1, 'Shobujbag', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(478, 31, 1, 'Shonalibagh', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(479, 1555, 1, 'Shukrabad', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(480, 1782, 1, 'Shuvadda', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(481, 198, 1, 'Shyamoli', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(482, 1468, 1, 'Singair Road', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(483, 1492, 1, 'Solmaid', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(484, 297, 1, 'SONY Cinema Hall', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(485, 1558, 1, 'South Badda', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(486, 963, 1, 'South Banasree', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(487, 1111, 1, 'South kafrul', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(488, 1487, 1, 'Sreepur-Kashimpur', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(489, 661, 1, 'Sutrapur', '2025-05-12 13:01:52', '2025-05-12 13:01:52'),
+(490, 1136, 1, 'Technical', '2025-05-12 13:01:53', '2025-05-12 13:01:53'),
+(491, 3, 1, 'Tejgaon', '2025-05-12 13:01:53', '2025-05-12 13:01:53'),
+(492, 1559, 1, 'Tejkunipara', '2025-05-12 13:01:53', '2025-05-12 13:01:53'),
+(493, 1485, 1, 'Tenari Savar', '2025-05-12 13:01:53', '2025-05-12 13:01:53'),
+(494, 282, 1, 'Tolarbag', '2025-05-12 13:01:53', '2025-05-12 13:01:53'),
+(495, 327, 1, 'Turag', '2025-05-12 13:01:53', '2025-05-12 13:01:53'),
+(496, 1475, 1, 'Unique Bus Stand', '2025-05-12 13:01:53', '2025-05-12 13:01:53'),
+(497, 12, 1, 'Uttara Sector 1', '2025-05-12 13:01:53', '2025-05-12 13:01:53'),
+(498, 941, 1, 'Uttara Sector 10', '2025-05-12 13:01:53', '2025-05-12 13:01:53'),
+(499, 942, 1, 'Uttara Sector 11', '2025-05-12 13:01:53', '2025-05-12 13:01:53'),
+(500, 943, 1, 'Uttara Sector 12', '2025-05-12 13:01:53', '2025-05-12 13:01:53'),
+(501, 944, 1, 'Uttara Sector 13', '2025-05-12 13:01:53', '2025-05-12 13:01:53'),
+(502, 945, 1, 'Uttara Sector 14', '2025-05-12 13:01:53', '2025-05-12 13:01:53'),
+(503, 1000, 1, 'Uttara Sector 15', '2025-05-12 13:01:53', '2025-05-12 13:01:53'),
+(504, 1001, 1, 'Uttara Sector 16', '2025-05-12 13:01:53', '2025-05-12 13:01:53'),
+(505, 1002, 1, 'Uttara Sector 17', '2025-05-12 13:01:53', '2025-05-12 13:01:53'),
+(506, 1003, 1, 'Uttara Sector 18', '2025-05-12 13:01:53', '2025-05-12 13:01:53'),
+(507, 935, 1, 'Uttara Sector 3', '2025-05-12 13:01:53', '2025-05-12 13:01:53'),
+(508, 936, 1, 'Uttara Sector 4', '2025-05-12 13:01:53', '2025-05-12 13:01:53'),
+(509, 937, 1, 'Uttara Sector 5', '2025-05-12 13:01:53', '2025-05-12 13:01:53'),
+(510, 938, 1, 'Uttara sector 6', '2025-05-12 13:01:53', '2025-05-12 13:01:53'),
+(511, 939, 1, 'Uttara Sector 7', '2025-05-12 13:01:53', '2025-05-12 13:01:53'),
+(512, 946, 1, 'Uttara Sector 8', '2025-05-12 13:01:53', '2025-05-12 13:01:53'),
+(513, 940, 1, 'Uttara Sector 9', '2025-05-12 13:01:53', '2025-05-12 13:01:53'),
+(514, 14, 1, 'UttarKhan', '2025-05-12 13:01:53', '2025-05-12 13:01:53'),
+(515, 1483, 1, 'Vadail', '2025-05-12 13:01:53', '2025-05-12 13:01:53'),
+(516, 289, 1, 'Vasan Tek', '2025-05-12 13:01:53', '2025-05-12 13:01:53'),
+(517, 236, 1, 'Vootergoli', '2025-05-12 13:01:53', '2025-05-12 13:01:53'),
+(518, 37, 1, 'Wari', '2025-05-12 13:01:53', '2025-05-12 13:01:53'),
+(519, 1109, 1, 'West Agargaon', '2025-05-12 13:01:53', '2025-05-12 13:01:53'),
+(520, 1112, 1, 'West Kafrul', '2025-05-12 13:01:53', '2025-05-12 13:01:53'),
+(521, 1783, 1, 'Zazira', '2025-05-12 13:01:53', '2025-05-12 13:01:53'),
+(522, 1784, 1, 'Zinzira', '2025-05-12 13:01:53', '2025-05-12 13:01:53'),
+(523, 1758, 1, 'Zirabo', '2025-05-12 13:01:53', '2025-05-12 13:01:53'),
+(524, 1486, 1, 'Zirani', '2025-05-12 13:01:53', '2025-05-12 13:01:53'),
+(525, 1153, 1, 'Zoo Road', '2025-05-12 13:01:53', '2025-05-12 13:01:53'),
+(526, 582, 35, 'Biral', '2025-05-12 13:01:53', '2025-05-12 13:01:53'),
+(527, 817, 35, 'Birampur', '2025-05-12 13:01:53', '2025-05-12 13:01:53'),
+(528, 811, 35, 'Birganj', '2025-05-12 13:01:53', '2025-05-12 13:01:53'),
+(529, 814, 35, 'Bochaganj', '2025-05-12 13:01:53', '2025-05-12 13:01:53'),
+(530, 810, 35, 'Chirirbandar', '2025-05-12 13:01:53', '2025-05-12 13:01:53'),
+(531, 136, 35, 'Dinajpur Sadar', '2025-05-12 13:01:53', '2025-05-12 13:01:53'),
+(532, 816, 35, 'Fulbari', '2025-05-12 13:01:53', '2025-05-12 13:01:53'),
+(533, 819, 35, 'Ghoraghat', '2025-05-12 13:01:53', '2025-05-12 13:01:53'),
+(534, 820, 35, 'Hakimpur (Hili)', '2025-05-12 13:01:53', '2025-05-12 13:01:53'),
+(535, 812, 35, 'Kaharol', '2025-05-12 13:01:53', '2025-05-12 13:01:53'),
+(536, 813, 35, 'Khanshama', '2025-05-12 13:01:53', '2025-05-12 13:01:53'),
+(537, 818, 35, 'Nawabganj Dinajpur', '2025-05-12 13:01:53', '2025-05-12 13:01:53'),
+(538, 815, 35, 'Parbatipur', '2025-05-12 13:01:53', '2025-05-12 13:01:53'),
+(539, 922, 18, 'Alfadanga', '2025-05-12 13:01:54', '2025-05-12 13:01:54'),
+(540, 923, 18, 'Bhanga', '2025-05-12 13:01:54', '2025-05-12 13:01:54'),
+(541, 924, 18, 'Boalmari', '2025-05-12 13:01:54', '2025-05-12 13:01:54'),
+(542, 925, 18, 'Charbhadrashan', '2025-05-12 13:01:54', '2025-05-12 13:01:54'),
+(543, 114, 18, 'Faridpur Sadar', '2025-05-12 13:01:54', '2025-05-12 13:01:54'),
+(544, 2001, 18, 'Madhukhali Upazila', '2025-05-12 13:01:54', '2025-05-12 13:01:54'),
+(545, 926, 18, 'Madukhali', '2025-05-12 13:01:54', '2025-05-12 13:01:54'),
+(546, 927, 18, 'Nagarkanda', '2025-05-12 13:01:54', '2025-05-12 13:01:54'),
+(547, 928, 18, 'Sadarpur', '2025-05-12 13:01:54', '2025-05-12 13:01:54'),
+(548, 929, 18, 'Saltha', '2025-05-12 13:01:54', '2025-05-12 13:01:54'),
+(549, 568, 6, 'Chhagalnaiya', '2025-05-12 13:01:54', '2025-05-12 13:01:54'),
+(550, 569, 6, 'Daganbhuiyan', '2025-05-12 13:01:54', '2025-05-12 13:01:54'),
+(551, 100, 6, 'Feni Sadar', '2025-05-12 13:01:54', '2025-05-12 13:01:54'),
+(552, 746, 6, 'Ful-Gazi', '2025-05-12 13:01:54', '2025-05-12 13:01:54'),
+(553, 572, 6, 'Pashuram', '2025-05-12 13:01:54', '2025-05-12 13:01:54'),
+(554, 573, 6, 'Sonagazi', '2025-05-12 13:01:54', '2025-05-12 13:01:54'),
+(555, 781, 38, 'Fulchhari', '2025-05-12 13:01:55', '2025-05-12 13:01:55'),
+(556, 139, 38, 'Gaibandha Sadar', '2025-05-12 13:01:55', '2025-05-12 13:01:55'),
+(557, 645, 38, 'Gobindaganj', '2025-05-12 13:01:55', '2025-05-12 13:01:55'),
+(558, 644, 38, 'Palashbari', '2025-05-12 13:01:55', '2025-05-12 13:01:55'),
+(559, 782, 38, 'Sadulllahpur', '2025-05-12 13:01:55', '2025-05-12 13:01:55'),
+(560, 783, 38, 'Saghata', '2025-05-12 13:01:55', '2025-05-12 13:01:55'),
+(561, 784, 38, 'Sundarganj', '2025-05-12 13:01:55', '2025-05-12 13:01:55'),
+(562, 1732, 22, '1 No CNB', '2025-05-12 13:01:55', '2025-05-12 13:01:55'),
+(563, 1733, 22, '2 No CNB', '2025-05-12 13:01:55', '2025-05-12 13:01:55'),
+(564, 1714, 22, 'Ambagh', '2025-05-12 13:01:55', '2025-05-12 13:01:55'),
+(565, 1184, 22, 'Amraid', '2025-05-12 13:01:55', '2025-05-12 13:01:55'),
+(566, 1731, 22, 'Anser Road', '2025-05-12 13:01:55', '2025-05-12 13:01:55'),
+(567, 1182, 22, 'Aral', '2025-05-12 13:01:55', '2025-05-12 13:01:55'),
+(568, 1719, 22, 'Arikhola', '2025-05-12 13:01:55', '2025-05-12 13:01:55'),
+(569, 1727, 22, 'Bagher Bazar', '2025-05-12 13:01:55', '2025-05-12 13:01:55'),
+(570, 1736, 22, 'Barotopa', '2025-05-12 13:01:55', '2025-05-12 13:01:55'),
+(571, 863, 22, 'Bason', '2025-05-12 13:01:55', '2025-05-12 13:01:55'),
+(572, 1723, 22, 'Bhabanipur', '2025-05-12 13:01:55', '2025-05-12 13:01:55'),
+(573, 1178, 22, 'Bhawal Mirzapur', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(574, 862, 22, 'Board Bazar', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(575, 1722, 22, 'Bonmala', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(576, 1742, 22, 'Bormi Bazar', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(577, 861, 22, 'Borobari', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(578, 1183, 22, 'Chalar Bazar', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(579, 1710, 22, 'Chondra', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(580, 859, 22, 'College gate', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(581, 1718, 22, 'Dolan Bazar', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(582, 1760, 22, 'Fulbaria.', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(583, 990, 22, 'Gacha', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(584, 860, 22, 'Gazipura', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(585, 123, 22, 'Gazipur Chowrasta', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(586, 1730, 22, 'Gorgoria Masterbari', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(587, 1751, 22, 'Haydrabad', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(588, 866, 22, 'Hotapara', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(589, 1720, 22, 'Jamalpur Kaliganj', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(590, 1741, 22, 'Joina Bazar', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(591, 1713, 22, 'Jorun', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(592, 864, 22, 'Joydebpur', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(593, 724, 22, 'Kaliakair', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(594, 715, 22, 'Kaliganj', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(595, 1743, 22, 'Kaoraid', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(596, 865, 22, 'Kapashiya', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(597, 1181, 22, 'Kapasia', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(598, 1048, 22, 'Kashimpur', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(599, 1737, 22, 'Kawran Bazar Mawna', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(600, 1068, 22, 'Konabari', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(601, 1547, 22, 'Majukhan', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(602, 1752, 22, 'Maleker Bari', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(603, 867, 22, 'Mawna', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(604, 1735, 22, 'Mawna Bazar', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(605, 1734, 22, 'Mawna Chowrasta', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(606, 1738, 22, 'Mawna Gazipur Bazar', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(607, 1739, 22, 'MC Bazar', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(608, 1549, 22, 'Mirer Bazar', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(609, 1725, 22, 'Monipur Mawna', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(610, 1047, 22, 'Mowchak', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(611, 1740, 22, 'Nayonpur', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(612, 1728, 22, 'Notun Bazar Mawna', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(613, 1726, 22, 'Pach Pirer Mazar', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(614, 1724, 22, 'Pirozali', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(615, 1711, 22, 'Pollibiddut', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(616, 1177, 22, 'Porabari', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(617, 1717, 22, 'PRAN RFL Gate', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(618, 1546, 22, 'Pubail', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(619, 1729, 22, 'Puran Bazar', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(620, 1716, 22, 'Raja Bari Sreepur', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(621, 1179, 22, 'Rajendrapur Bangla Bazar', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(622, 1180, 22, 'Rajendrapur Cantonment', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(623, 1715, 22, 'Raniganj', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(624, 1753, 22, 'Salna', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(625, 1712, 22, 'Shafipur', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(626, 1544, 22, 'Shimultoli', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(627, 529, 22, 'Sreepur', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(628, 1721, 22, 'Station Road Tongi', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(629, 1185, 22, 'Toke', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(630, 517, 22, 'Tongi', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(631, 858, 22, 'Tongi Cherag Ali', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(632, 1548, 22, 'Ulukhola', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(633, 160, 56, 'Gopalganj Sadar', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(634, 918, 56, 'Kashiani', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(635, 919, 56, 'Kotalipara', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(636, 920, 56, 'Muksudpur', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(637, 921, 56, 'Tungipara', '2025-05-12 13:01:56', '2025-05-12 13:01:56'),
+(638, 684, 30, 'Azmireeganj', '2025-05-12 13:01:57', '2025-05-12 13:01:57'),
+(639, 725, 30, 'Bahubal', '2025-05-12 13:01:57', '2025-05-12 13:01:57'),
+(640, 842, 30, 'Baniachong', '2025-05-12 13:01:57', '2025-05-12 13:01:57'),
+(641, 843, 30, 'Chunarughat', '2025-05-12 13:01:57', '2025-05-12 13:01:57'),
+(642, 131, 30, 'Habiganj Sadar', '2025-05-12 13:01:57', '2025-05-12 13:01:57'),
+(643, 844, 30, 'Lakhai', '2025-05-12 13:01:57', '2025-05-12 13:01:57'),
+(644, 726, 30, 'Madhabpur', '2025-05-12 13:01:57', '2025-05-12 13:01:57'),
+(645, 727, 30, 'Nabiganj', '2025-05-12 13:01:57', '2025-05-12 13:01:57'),
+(646, 1490, 30, 'Shaistaganj', '2025-05-12 13:01:57', '2025-05-12 13:01:57'),
+(647, 871, 41, 'Bakshiganj', '2025-05-12 13:01:57', '2025-05-12 13:01:57'),
+(648, 519, 41, 'Dewangonj', '2025-05-12 13:01:57', '2025-05-12 13:01:57'),
+(649, 649, 41, 'Islampur (Jamalpur)', '2025-05-12 13:01:57', '2025-05-12 13:01:57'),
+(650, 143, 41, 'Jamalpur Sadar', '2025-05-12 13:01:57', '2025-05-12 13:01:57'),
+(651, 532, 41, 'Madarganj', '2025-05-12 13:01:57', '2025-05-12 13:01:57'),
+(652, 531, 41, 'Melandaha', '2025-05-12 13:01:57', '2025-05-12 13:01:57'),
+(653, 533, 41, 'Sarishabari', '2025-05-12 13:01:57', '2025-05-12 13:01:57'),
+(654, 600, 19, 'Bagharpara', '2025-05-12 13:01:57', '2025-05-12 13:01:57'),
+(655, 116, 19, 'Benapole', '2025-05-12 13:01:57', '2025-05-12 13:01:57'),
+(656, 601, 19, 'Chaugachha', '2025-05-12 13:01:57', '2025-05-12 13:01:57'),
+(657, 115, 19, 'Jessore Sadar', '2025-05-12 13:01:57', '2025-05-12 13:01:57'),
+(658, 602, 19, 'Jhikargachha', '2025-05-12 13:01:57', '2025-05-12 13:01:57'),
+(659, 603, 19, 'Keshabpur', '2025-05-12 13:01:57', '2025-05-12 13:01:57'),
+(660, 604, 19, 'Monirampur', '2025-05-12 13:01:57', '2025-05-12 13:01:57'),
+(661, 605, 19, 'Obhoynagar', '2025-05-12 13:01:57', '2025-05-12 13:01:57'),
+(662, 606, 19, 'Sarsa', '2025-05-12 13:01:57', '2025-05-12 13:01:57'),
+(663, 128, 27, 'Jhalokathi Sadar', '2025-05-12 13:01:58', '2025-05-12 13:01:58'),
+(664, 583, 27, 'Kathalia', '2025-05-12 13:01:58', '2025-05-12 13:01:58'),
+(665, 609, 27, 'Nalchhiti', '2025-05-12 13:01:58', '2025-05-12 13:01:58'),
+(666, 608, 27, 'Rajapur', '2025-05-12 13:01:58', '2025-05-12 13:01:58'),
+(667, 465, 49, 'Harinakundu', '2025-05-12 13:01:58', '2025-05-12 13:01:58'),
+(668, 153, 49, 'Jhenaidah sadar', '2025-05-12 13:01:58', '2025-05-12 13:01:58'),
+(669, 466, 49, 'Kaligonj-Jhenidah', '2025-05-12 13:01:58', '2025-05-12 13:01:58'),
+(670, 467, 49, 'Kotchandpur', '2025-05-12 13:01:58', '2025-05-12 13:01:58');
+INSERT INTO `pathao_zones` (`id`, `parent_id`, `city_id`, `name`, `created_at`, `updated_at`) VALUES
+(671, 468, 49, 'Maheshpur', '2025-05-12 13:01:58', '2025-05-12 13:01:58'),
+(672, 469, 49, 'Shailakupa', '2025-05-12 13:01:58', '2025-05-12 13:01:58'),
+(673, 787, 48, 'Akkelpur', '2025-05-12 13:01:59', '2025-05-12 13:01:59'),
+(674, 152, 48, 'Joypurhat Sadar', '2025-05-12 13:01:59', '2025-05-12 13:01:59'),
+(675, 785, 48, 'Kalai', '2025-05-12 13:01:59', '2025-05-12 13:01:59'),
+(676, 786, 48, 'Khetlal', '2025-05-12 13:01:59', '2025-05-12 13:01:59'),
+(677, 687, 48, 'Panchbibi', '2025-05-12 13:01:59', '2025-05-12 13:01:59'),
+(678, 1142, 63, 'Bagaichari', '2025-05-12 13:01:59', '2025-05-12 13:01:59'),
+(679, 709, 63, 'Dighinala', '2025-05-12 13:01:59', '2025-05-12 13:01:59'),
+(680, 888, 63, 'Guimara', '2025-05-12 13:01:59', '2025-05-12 13:01:59'),
+(681, 167, 63, 'Khagrachari Sadar', '2025-05-12 13:01:59', '2025-05-12 13:01:59'),
+(682, 890, 63, 'Lakkhichhari', '2025-05-12 13:01:59', '2025-05-12 13:01:59'),
+(683, 1143, 63, 'Langodu', '2025-05-12 13:01:59', '2025-05-12 13:01:59'),
+(684, 997, 63, 'Mahalchhari', '2025-05-12 13:01:59', '2025-05-12 13:01:59'),
+(685, 893, 63, 'Maischori', '2025-05-12 13:01:59', '2025-05-12 13:01:59'),
+(686, 891, 63, 'Manikchhari', '2025-05-12 13:01:59', '2025-05-12 13:01:59'),
+(687, 892, 63, 'Matiranga', '2025-05-12 13:01:59', '2025-05-12 13:01:59'),
+(688, 894, 63, 'Mohalchori', '2025-05-12 13:01:59', '2025-05-12 13:01:59'),
+(689, 895, 63, 'Panchhari', '2025-05-12 13:01:59', '2025-05-12 13:01:59'),
+(690, 889, 63, 'Ramgar', '2025-05-12 13:01:59', '2025-05-12 13:01:59'),
+(691, 1947, 63, 'Tabalcchari', '2025-05-12 13:01:59', '2025-05-12 13:01:59'),
+(692, 515, 20, 'Batiaghata', '2025-05-12 13:02:00', '2025-05-12 13:02:00'),
+(693, 824, 20, 'Boyra', '2025-05-12 13:02:00', '2025-05-12 13:02:00'),
+(694, 1028, 20, 'Chandkhali', '2025-05-12 13:02:00', '2025-05-12 13:02:00'),
+(695, 827, 20, 'Daulatpur-Khulna ', '2025-05-12 13:02:00', '2025-05-12 13:02:00'),
+(696, 514, 20, 'Digholia', '2025-05-12 13:02:00', '2025-05-12 13:02:00'),
+(697, 516, 20, 'Dumuria', '2025-05-12 13:02:00', '2025-05-12 13:02:00'),
+(698, 826, 20, 'Fultola', '2025-05-12 13:02:00', '2025-05-12 13:02:00'),
+(699, 825, 20, 'Khalishpur', '2025-05-12 13:02:00', '2025-05-12 13:02:00'),
+(700, 117, 20, 'Khulna Sadar', '2025-05-12 13:02:00', '2025-05-12 13:02:00'),
+(701, 1006, 20, 'Kopilmuni', '2025-05-12 13:02:00', '2025-05-12 13:02:00'),
+(702, 1005, 20, 'Koyra', '2025-05-12 13:02:00', '2025-05-12 13:02:00'),
+(703, 970, 20, 'Paikgachha Upozila', '2025-05-12 13:02:00', '2025-05-12 13:02:00'),
+(704, 822, 20, 'Rupsha', '2025-05-12 13:02:00', '2025-05-12 13:02:00'),
+(705, 1545, 20, 'Shiromoni', '2025-05-12 13:02:00', '2025-05-12 13:02:00'),
+(706, 823, 20, 'Sonadanga', '2025-05-12 13:02:00', '2025-05-12 13:02:00'),
+(707, 969, 20, 'Tala Upozilla', '2025-05-12 13:02:00', '2025-05-12 13:02:00'),
+(708, 992, 20, 'Terokhada', '2025-05-12 13:02:00', '2025-05-12 13:02:00'),
+(709, 996, 42, 'Astagram', '2025-05-12 13:02:00', '2025-05-12 13:02:00'),
+(710, 881, 42, 'Bajitpur', '2025-05-12 13:02:00', '2025-05-12 13:02:00'),
+(711, 720, 42, 'Bhairab', '2025-05-12 13:02:00', '2025-05-12 13:02:00'),
+(712, 882, 42, 'Hossainpur', '2025-05-12 13:02:00', '2025-05-12 13:02:00'),
+(713, 995, 42, 'Itna', '2025-05-12 13:02:00', '2025-05-12 13:02:00'),
+(714, 883, 42, 'Karimganj', '2025-05-12 13:02:00', '2025-05-12 13:02:00'),
+(715, 1144, 42, 'Katiadi Upozila', '2025-05-12 13:02:00', '2025-05-12 13:02:00'),
+(716, 144, 42, 'Kishoreganj Sadar', '2025-05-12 13:02:00', '2025-05-12 13:02:00'),
+(717, 884, 42, 'Kuliarchar', '2025-05-12 13:02:00', '2025-05-12 13:02:00'),
+(718, 994, 42, 'Mithamoin', '2025-05-12 13:02:00', '2025-05-12 13:02:00'),
+(719, 887, 42, 'Nikli', '2025-05-12 13:02:00', '2025-05-12 13:02:00'),
+(720, 885, 42, 'Pakundia', '2025-05-12 13:02:00', '2025-05-12 13:02:00'),
+(721, 886, 42, 'Tarial', '2025-05-12 13:02:00', '2025-05-12 13:02:00'),
+(722, 788, 55, 'Bhurungamari', '2025-05-12 13:02:01', '2025-05-12 13:02:01'),
+(723, 795, 55, 'Char Rajibpur', '2025-05-12 13:02:01', '2025-05-12 13:02:01'),
+(724, 792, 55, 'Chilmari', '2025-05-12 13:02:01', '2025-05-12 13:02:01'),
+(725, 159, 55, 'Kurigram Sadar', '2025-05-12 13:02:01', '2025-05-12 13:02:01'),
+(726, 793, 55, 'Nagesshari', '2025-05-12 13:02:01', '2025-05-12 13:02:01'),
+(727, 789, 55, 'Phulbari', '2025-05-12 13:02:01', '2025-05-12 13:02:01'),
+(728, 790, 55, 'Rajarhat', '2025-05-12 13:02:01', '2025-05-12 13:02:01'),
+(729, 794, 55, 'Rawmari', '2025-05-12 13:02:01', '2025-05-12 13:02:01'),
+(730, 791, 55, 'Ulipur', '2025-05-12 13:02:01', '2025-05-12 13:02:01'),
+(731, 636, 28, 'Bheramara', '2025-05-12 13:02:01', '2025-05-12 13:02:01'),
+(732, 829, 28, 'Daulatpur-Kushtia', '2025-05-12 13:02:01', '2025-05-12 13:02:01'),
+(733, 828, 28, 'Islamic University', '2025-05-12 13:02:01', '2025-05-12 13:02:01'),
+(734, 637, 28, 'Khoksha', '2025-05-12 13:02:01', '2025-05-12 13:02:01'),
+(735, 634, 28, 'Kumarkhali', '2025-05-12 13:02:01', '2025-05-12 13:02:01'),
+(736, 635, 28, 'Kushtia-Mirpur', '2025-05-12 13:02:01', '2025-05-12 13:02:01'),
+(737, 129, 28, 'Kushtia Sadar', '2025-05-12 13:02:01', '2025-05-12 13:02:01'),
+(738, 1526, 40, 'Chandraganj', '2025-05-12 13:02:02', '2025-05-12 13:02:02'),
+(739, 1527, 40, 'kamalnagar', '2025-05-12 13:02:02', '2025-05-12 13:02:02'),
+(740, 530, 40, 'Komalnagar', '2025-05-12 13:02:02', '2025-05-12 13:02:02'),
+(741, 142, 40, 'Lakshimpur Sadar', '2025-05-12 13:02:02', '2025-05-12 13:02:02'),
+(742, 575, 40, 'Raipur', '2025-05-12 13:02:02', '2025-05-12 13:02:02'),
+(743, 574, 40, 'Ramganj', '2025-05-12 13:02:02', '2025-05-12 13:02:02'),
+(744, 747, 40, 'Ramgoti', '2025-05-12 13:02:02', '2025-05-12 13:02:02'),
+(745, 802, 57, 'Aditmari', '2025-05-12 13:02:02', '2025-05-12 13:02:02'),
+(746, 804, 57, 'Hatibandha', '2025-05-12 13:02:02', '2025-05-12 13:02:02'),
+(747, 803, 57, 'Kaliganj - Lalmonirhat', '2025-05-12 13:02:02', '2025-05-12 13:02:02'),
+(748, 161, 57, 'Lalmonirhat Sadar', '2025-05-12 13:02:02', '2025-05-12 13:02:02'),
+(749, 805, 57, 'Patgram', '2025-05-12 13:02:02', '2025-05-12 13:02:02'),
+(750, 870, 43, 'Dasar Thana', '2025-05-12 13:02:03', '2025-05-12 13:02:03'),
+(751, 869, 43, 'Kalkini Thana', '2025-05-12 13:02:03', '2025-05-12 13:02:03'),
+(752, 1521, 43, 'Kodombari', '2025-05-12 13:02:03', '2025-05-12 13:02:03'),
+(753, 145, 43, 'Madaripur Sadar', '2025-05-12 13:02:03', '2025-05-12 13:02:03'),
+(754, 146, 43, 'Rajoir thana', '2025-05-12 13:02:03', '2025-05-12 13:02:03'),
+(755, 718, 43, 'Shibchar', '2025-05-12 13:02:03', '2025-05-12 13:02:03'),
+(756, 1522, 43, 'Takerhat Sadar', '2025-05-12 13:02:03', '2025-05-12 13:02:03'),
+(757, 164, 60, 'Magura Sadar', '2025-05-12 13:02:03', '2025-05-12 13:02:03'),
+(758, 463, 60, 'Mohammadpur-Magura', '2025-05-12 13:02:03', '2025-05-12 13:02:03'),
+(759, 956, 60, 'Shalikha', '2025-05-12 13:02:03', '2025-05-12 13:02:03'),
+(760, 464, 60, 'Sreepur (Magura)', '2025-05-12 13:02:03', '2025-05-12 13:02:03'),
+(761, 1196, 16, 'ANGAR PARA', '2025-05-12 13:02:04', '2025-05-12 13:02:04'),
+(762, 856, 16, 'Daulatpur - Manikganj', '2025-05-12 13:02:04', '2025-05-12 13:02:04'),
+(763, 1194, 16, 'DAULATPUR-Manikganj', '2025-05-12 13:02:04', '2025-05-12 13:02:04'),
+(764, 1193, 16, 'Ghior', '2025-05-12 13:02:04', '2025-05-12 13:02:04'),
+(765, 854, 16, 'Ghior Thana', '2025-05-12 13:02:04', '2025-05-12 13:02:04'),
+(766, 853, 16, 'Harirampur', '2025-05-12 13:02:04', '2025-05-12 13:02:04'),
+(767, 112, 16, 'Manikganj Sadar', '2025-05-12 13:02:04', '2025-05-12 13:02:04'),
+(768, 857, 16, 'Saturia', '2025-05-12 13:02:04', '2025-05-12 13:02:04'),
+(769, 1195, 16, 'SHIBALAYA', '2025-05-12 13:02:04', '2025-05-12 13:02:04'),
+(770, 855, 16, 'Shivalaya', '2025-05-12 13:02:04', '2025-05-12 13:02:04'),
+(771, 852, 16, 'Singair', '2025-05-12 13:02:04', '2025-05-12 13:02:04'),
+(772, 610, 50, 'Gangni', '2025-05-12 13:02:04', '2025-05-12 13:02:04'),
+(773, 154, 50, 'Meherpur Sadar', '2025-05-12 13:02:04', '2025-05-12 13:02:04'),
+(774, 830, 50, 'Mujibnagar', '2025-05-12 13:02:04', '2025-05-12 13:02:04'),
+(775, 676, 12, 'Baralekha', '2025-05-12 13:02:05', '2025-05-12 13:02:05'),
+(776, 678, 12, 'Juri', '2025-05-12 13:02:05', '2025-05-12 13:02:05'),
+(777, 679, 12, 'Kamalganj', '2025-05-12 13:02:05', '2025-05-12 13:02:05'),
+(778, 680, 12, 'Kulaura', '2025-05-12 13:02:05', '2025-05-12 13:02:05'),
+(779, 108, 12, 'Mouluvibazar Sadar', '2025-05-12 13:02:05', '2025-05-12 13:02:05'),
+(780, 677, 12, 'Rajnagar', '2025-05-12 13:02:05', '2025-05-12 13:02:05'),
+(781, 624, 12, 'Sreemangal', '2025-05-12 13:02:05', '2025-05-12 13:02:05'),
+(782, 1896, 23, 'Baluakandi', '2025-05-12 13:02:05', '2025-05-12 13:02:05'),
+(783, 821, 23, 'Gazaria', '2025-05-12 13:02:05', '2025-05-12 13:02:05'),
+(784, 1895, 23, 'Hosseindi', '2025-05-12 13:02:05', '2025-05-12 13:02:05'),
+(785, 710, 23, 'Lohajong', '2025-05-12 13:02:05', '2025-05-12 13:02:05'),
+(786, 124, 23, 'Munshiganj Sadar', '2025-05-12 13:02:05', '2025-05-12 13:02:05'),
+(787, 1506, 23, 'Pakhir mor', '2025-05-12 13:02:05', '2025-05-12 13:02:05'),
+(788, 1116, 23, 'Rosulpur', '2025-05-12 13:02:05', '2025-05-12 13:02:05'),
+(789, 711, 23, 'Sirajdikhan', '2025-05-12 13:02:05', '2025-05-12 13:02:05'),
+(790, 712, 23, 'Sreenagar', '2025-05-12 13:02:05', '2025-05-12 13:02:05'),
+(791, 713, 23, 'Tongibari', '2025-05-12 13:02:05', '2025-05-12 13:02:05'),
+(792, 1115, 23, 'Vabarchar', '2025-05-12 13:02:05', '2025-05-12 13:02:05'),
+(793, 850, 26, 'Bhaluka', '2025-05-12 13:02:05', '2025-05-12 13:02:05'),
+(794, 847, 26, 'Dhobaura', '2025-05-12 13:02:05', '2025-05-12 13:02:05'),
+(795, 511, 26, 'Fulbaria', '2025-05-12 13:02:05', '2025-05-12 13:02:05'),
+(796, 845, 26, 'Gafargaon', '2025-05-12 13:02:05', '2025-05-12 13:02:05'),
+(797, 846, 26, 'Gauripur', '2025-05-12 13:02:05', '2025-05-12 13:02:05'),
+(798, 851, 26, 'Haluaghat', '2025-05-12 13:02:05', '2025-05-12 13:02:05'),
+(799, 513, 26, 'Ishwarganj', '2025-05-12 13:02:05', '2025-05-12 13:02:05'),
+(800, 512, 26, 'Muktagachha', '2025-05-12 13:02:05', '2025-05-12 13:02:05'),
+(801, 127, 26, 'Mymensingh Sadar', '2025-05-12 13:02:05', '2025-05-12 13:02:05'),
+(802, 848, 26, 'Nandail', '2025-05-12 13:02:05', '2025-05-12 13:02:05'),
+(803, 1038, 26, 'Pagla', '2025-05-12 13:02:05', '2025-05-12 13:02:05'),
+(804, 849, 26, 'Phulpur', '2025-05-12 13:02:05', '2025-05-12 13:02:05'),
+(805, 1489, 26, 'Shomvugonj', '2025-05-12 13:02:05', '2025-05-12 13:02:05'),
+(806, 1049, 26, 'Tarakanda', '2025-05-12 13:02:06', '2025-05-12 13:02:06'),
+(807, 510, 26, 'Trishal', '2025-05-12 13:02:06', '2025-05-12 13:02:06'),
+(808, 584, 46, 'Atrai', '2025-05-12 13:02:06', '2025-05-12 13:02:06'),
+(809, 766, 46, 'Bodolgaci', '2025-05-12 13:02:06', '2025-05-12 13:02:06'),
+(810, 765, 46, 'Dhamairhat', '2025-05-12 13:02:06', '2025-05-12 13:02:06'),
+(811, 759, 46, 'Manda (Naogaon)', '2025-05-12 13:02:06', '2025-05-12 13:02:06'),
+(812, 761, 46, 'Mohadebpur', '2025-05-12 13:02:06', '2025-05-12 13:02:06'),
+(813, 150, 46, 'Naogaon  Sadar', '2025-05-12 13:02:06', '2025-05-12 13:02:06'),
+(814, 760, 46, 'Niyamatpur', '2025-05-12 13:02:06', '2025-05-12 13:02:06'),
+(815, 764, 46, 'Porsha', '2025-05-12 13:02:06', '2025-05-12 13:02:06'),
+(816, 762, 46, 'Potnitola', '2025-05-12 13:02:06', '2025-05-12 13:02:06'),
+(817, 758, 46, 'Raninagaor', '2025-05-12 13:02:06', '2025-05-12 13:02:06'),
+(818, 763, 46, 'Sapaher', '2025-05-12 13:02:06', '2025-05-12 13:02:06'),
+(819, 706, 54, 'Kalia', '2025-05-12 13:02:06', '2025-05-12 13:02:06'),
+(820, 707, 54, 'Narail - Lohagara', '2025-05-12 13:02:06', '2025-05-12 13:02:06'),
+(821, 158, 54, 'Narail Sadar', '2025-05-12 13:02:06', '2025-05-12 13:02:06'),
+(822, 982, 54, 'Terokhada', '2025-05-12 13:02:06', '2025-05-12 13:02:06'),
+(823, 1025, 21, '2 no gate', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(824, 1513, 21, 'Adomji', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(825, 1085, 21, 'Amlapara', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(826, 1052, 21, 'ananda bazar', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(827, 721, 21, 'Araihazar', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(828, 1460, 21, 'Araihazar Sador', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(829, 1569, 21, 'Atlapur', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(830, 1088, 21, 'baburail', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(831, 1010, 21, 'Baidder Bazar', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(832, 648, 21, 'Bandar', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(833, 1508, 21, 'Bandar Amin/ Rupali', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(834, 1507, 21, 'Bandar Shabdi', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(835, 1566, 21, 'Banti-Bazar', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(836, 1114, 21, 'Bausia', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(837, 1084, 21, 'Bb road', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(838, 1145, 21, 'Beldi-Daudpur', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(839, 1127, 21, 'Bhuighor', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(840, 1762, 21, 'Bhulta', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(841, 723, 21, 'Bhulta/Gawsia', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(842, 1189, 21, 'Bisic', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(843, 1191, 21, 'Boktaboli', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(844, 1562, 21, 'Borabo', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(845, 1568, 21, 'Chanpara-Nawra', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(846, 1120, 21, 'Chashara', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(847, 1504, 21, 'Chowdhuri bari', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(848, 1516, 21, 'Chowdhuri bari- Siddhirganj', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(849, 1124, 21, 'Delpara', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(850, 1505, 21, 'Deobhog', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(851, 121, 21, 'Don Chamber', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(852, 1083, 21, 'Ekrampur', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(853, 1126, 21, 'Epz', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(854, 1511, 21, 'Fatullah Bazar', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(855, 1517, 21, 'Fatullah Rail station ', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(856, 1761, 21, 'Gawsia', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(857, 1464, 21, 'Gopaldi', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(858, 1192, 21, 'Isdair', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(859, 1082, 21, 'Ispahani Bandar', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(860, 1570, 21, 'Jahangir Road', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(861, 1017, 21, 'Jalkuri', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(862, 1033, 21, 'Kachpur', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(863, 1051, 21, 'kaikartek', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(864, 1560, 21, 'Kanchan', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(865, 1050, 21, 'kanchpur', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(866, 1089, 21, 'Kashipur', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(867, 1463, 21, 'Khaira', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(868, 1123, 21, 'Khanpur', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(869, 1509, 21, 'Lokkhon khola', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(870, 1080, 21, 'Madanganj', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(871, 1004, 21, 'Madanpur', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(872, 1186, 21, 'Mahmudpur', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(873, 1118, 21, 'Majdair', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(874, 1020, 21, 'Masdair', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(875, 1188, 21, 'Mitali Market', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(876, 1039, 21, 'Modonpur', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(877, 1091, 21, 'Mograpara', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(878, 1567, 21, 'Murapara', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(879, 1081, 21, 'Nabiganj Bandar', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(880, 1146, 21, 'Neela Market', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(881, 1117, 21, 'New town', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(882, 1148, 21, 'Nila Market', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(883, 1024, 21, 'Nitaiganj', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(884, 1564, 21, 'Nowa para - Bhulta', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(885, 1565, 21, 'Pachgaon - Bhulta', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(886, 334, 21, 'Pagla', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(887, 1087, 21, 'paikpara Narayanganj', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(888, 1119, 21, 'Panchabati', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(889, 1187, 21, 'Passport office (Siddhirganj)', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(890, 1518, 21, 'Pathantoli-Hajiganj', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(891, 1021, 21, 'Ponchoboti', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(892, 1462, 21, 'Provakordi', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(893, 1147, 21, 'Purbachal', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(894, 722, 21, 'Rupganj', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(895, 1561, 21, 'Rupshi', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(896, 1086, 21, 'Sayedpur - Narayanganj', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(897, 1103, 21, 'Shaheb para', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(898, 1022, 21, 'Shanarpar', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(899, 1018, 21, 'Shibu Market', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(900, 1125, 21, 'Shiddriganj', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(901, 1512, 21, 'Shiddriganj Pool', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(902, 493, 21, 'Siddirganj', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(903, 1515, 21, 'Signboard', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(904, 654, 21, 'Sonargaon', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(905, 120, 21, 'South Chashara', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(906, 1563, 21, 'Tarabo', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(907, 1510, 21, 'Tin Gao', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(908, 1461, 21, 'Uchitpura', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(909, 1190, 21, 'Volail', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(910, 1019, 21, 'Zilla Parishod', '2025-05-12 13:02:07', '2025-05-12 13:02:07'),
+(911, 520, 47, 'Belabo', '2025-05-12 13:02:08', '2025-05-12 13:02:08'),
+(912, 1199, 47, 'Chalakchar', '2025-05-12 13:02:08', '2025-05-12 13:02:08'),
+(913, 1198, 47, 'Hatirdia', '2025-05-12 13:02:08', '2025-05-12 13:02:08'),
+(914, 708, 47, 'Madhabdi', '2025-05-12 13:02:08', '2025-05-12 13:02:08'),
+(915, 1197, 47, 'MONOHARDI', '2025-05-12 13:02:08', '2025-05-12 13:02:08'),
+(916, 521, 47, 'Monohordi', '2025-05-12 13:02:08', '2025-05-12 13:02:08'),
+(917, 151, 47, 'Narshingdi Sadar', '2025-05-12 13:02:08', '2025-05-12 13:02:08'),
+(918, 522, 47, 'Palash', '2025-05-12 13:02:08', '2025-05-12 13:02:08'),
+(919, 1141, 47, 'Raipura North', '2025-05-12 13:02:08', '2025-05-12 13:02:08'),
+(920, 523, 47, 'Raipura South', '2025-05-12 13:02:08', '2025-05-12 13:02:08'),
+(921, 524, 47, 'Shibpur', '2025-05-12 13:02:08', '2025-05-12 13:02:08'),
+(922, 503, 14, 'Bagatipara', '2025-05-12 13:02:08', '2025-05-12 13:02:08'),
+(923, 500, 14, 'Baraigram', '2025-05-12 13:02:08', '2025-05-12 13:02:08'),
+(924, 991, 14, 'Gopalpur UPO', '2025-05-12 13:02:08', '2025-05-12 13:02:08'),
+(925, 502, 14, 'Gurdaspur', '2025-05-12 13:02:08', '2025-05-12 13:02:08'),
+(926, 1007, 14, 'Lalpur', '2025-05-12 13:02:08', '2025-05-12 13:02:08'),
+(927, 579, 14, 'Naldanga - Natore', '2025-05-12 13:02:08', '2025-05-12 13:02:08'),
+(928, 110, 14, 'Natore Sadar', '2025-05-12 13:02:08', '2025-05-12 13:02:08'),
+(929, 501, 14, 'Singra', '2025-05-12 13:02:08', '2025-05-12 13:02:08'),
+(930, 872, 44, 'Atpara', '2025-05-12 13:02:08', '2025-05-12 13:02:08'),
+(931, 878, 44, 'Barhatta', '2025-05-12 13:02:08', '2025-05-12 13:02:08'),
+(932, 873, 44, 'Kalmakanda', '2025-05-12 13:02:08', '2025-05-12 13:02:08'),
+(933, 874, 44, 'Kendua', '2025-05-12 13:02:08', '2025-05-12 13:02:08'),
+(934, 875, 44, 'Khaliajuri', '2025-05-12 13:02:08', '2025-05-12 13:02:08'),
+(935, 879, 44, 'Madan', '2025-05-12 13:02:08', '2025-05-12 13:02:08'),
+(936, 880, 44, 'Mohanganj', '2025-05-12 13:02:08', '2025-05-12 13:02:08'),
+(937, 147, 44, 'Netrokona Sadar', '2025-05-12 13:02:08', '2025-05-12 13:02:08'),
+(938, 877, 44, 'Purbadhala', '2025-05-12 13:02:08', '2025-05-12 13:02:08'),
+(939, 876, 44, 'Susang Durgapur', '2025-05-12 13:02:08', '2025-05-12 13:02:08'),
+(940, 640, 39, 'Dimla', '2025-05-12 13:02:09', '2025-05-12 13:02:09'),
+(941, 641, 39, 'Domar', '2025-05-12 13:02:09', '2025-05-12 13:02:09'),
+(942, 642, 39, 'Jaldhaka', '2025-05-12 13:02:09', '2025-05-12 13:02:09'),
+(943, 643, 39, 'Kishoriganj', '2025-05-12 13:02:09', '2025-05-12 13:02:09'),
+(944, 140, 39, 'Nilphamari Sadar', '2025-05-12 13:02:09', '2025-05-12 13:02:09'),
+(945, 141, 39, 'Saidpur', '2025-05-12 13:02:09', '2025-05-12 13:02:09'),
+(946, 590, 39, 'Taraganj ', '2025-05-12 13:02:09', '2025-05-12 13:02:09'),
+(947, 620, 7, 'Basurhat', '2025-05-12 13:02:09', '2025-05-12 13:02:09'),
+(948, 621, 7, 'Begumganj', '2025-05-12 13:02:09', '2025-05-12 13:02:09'),
+(949, 622, 7, 'Chatkhil', '2025-05-12 13:02:09', '2025-05-12 13:02:09'),
+(950, 742, 7, 'Chondrogonj Thana', '2025-05-12 13:02:09', '2025-05-12 13:02:09'),
+(951, 744, 7, 'Companigonj', '2025-05-12 13:02:09', '2025-05-12 13:02:09'),
+(952, 983, 7, 'Hatia', '2025-05-12 13:02:09', '2025-05-12 13:02:09'),
+(953, 1106, 7, 'Kobirhat', '2025-05-12 13:02:09', '2025-05-12 13:02:09'),
+(954, 639, 7, 'Maizdee', '2025-05-12 13:02:09', '2025-05-12 13:02:09'),
+(955, 101, 7, 'Noakhali Sadar', '2025-05-12 13:02:09', '2025-05-12 13:02:09'),
+(956, 623, 7, 'Senbag', '2025-05-12 13:02:09', '2025-05-12 13:02:09'),
+(957, 704, 7, 'Sonaimuri', '2025-05-12 13:02:09', '2025-05-12 13:02:09'),
+(958, 743, 7, 'Sonapur', '2025-05-12 13:02:09', '2025-05-12 13:02:09'),
+(959, 745, 7, 'Subornochar', '2025-05-12 13:02:09', '2025-05-12 13:02:09'),
+(960, 1040, 24, 'Aminpur', '2025-05-12 13:02:10', '2025-05-12 13:02:10'),
+(961, 773, 24, 'Ataikula', '2025-05-12 13:02:10', '2025-05-12 13:02:10'),
+(962, 505, 24, 'Atghoria', '2025-05-12 13:02:10', '2025-05-12 13:02:10'),
+(963, 555, 24, 'Bera', '2025-05-12 13:02:10', '2025-05-12 13:02:10'),
+(964, 556, 24, 'Bhangura', '2025-05-12 13:02:10', '2025-05-12 13:02:10'),
+(965, 557, 24, 'Chatmohar', '2025-05-12 13:02:10', '2025-05-12 13:02:10'),
+(966, 1394, 24, 'Faridpur', '2025-05-12 13:02:10', '2025-05-12 13:02:10'),
+(967, 504, 24, 'Ishwardi', '2025-05-12 13:02:10', '2025-05-12 13:02:10'),
+(968, 772, 24, 'Kasinathpur', '2025-05-12 13:02:10', '2025-05-12 13:02:10'),
+(969, 770, 24, 'Pabna-Faridpur', '2025-05-12 13:02:10', '2025-05-12 13:02:10'),
+(970, 125, 24, 'Pabna Sadar', '2025-05-12 13:02:10', '2025-05-12 13:02:10'),
+(971, 771, 24, 'Sathia', '2025-05-12 13:02:10', '2025-05-12 13:02:10'),
+(972, 506, 24, 'Sujanagar', '2025-05-12 13:02:10', '2025-05-12 13:02:10'),
+(973, 554, 24, 'Tebunia', '2025-05-12 13:02:10', '2025-05-12 13:02:10'),
+(974, 806, 37, 'Atwari', '2025-05-12 13:02:11', '2025-05-12 13:02:11'),
+(975, 809, 37, 'Boda', '2025-05-12 13:02:11', '2025-05-12 13:02:11'),
+(976, 808, 37, 'Debiganj', '2025-05-12 13:02:11', '2025-05-12 13:02:11'),
+(977, 138, 37, 'Panchagarh Sadar', '2025-05-12 13:02:11', '2025-05-12 13:02:11'),
+(978, 807, 37, 'Tetulia', '2025-05-12 13:02:11', '2025-05-12 13:02:11'),
+(979, 470, 29, 'Bauphal', '2025-05-12 13:02:11', '2025-05-12 13:02:11'),
+(980, 999, 29, 'Dashmina', '2025-05-12 13:02:11', '2025-05-12 13:02:11'),
+(981, 471, 29, 'Dumkee', '2025-05-12 13:02:11', '2025-05-12 13:02:11'),
+(982, 472, 29, 'Gala chipa', '2025-05-12 13:02:11', '2025-05-12 13:02:11'),
+(983, 473, 29, 'Kala para', '2025-05-12 13:02:11', '2025-05-12 13:02:11'),
+(984, 988, 29, 'Khepupara', '2025-05-12 13:02:11', '2025-05-12 13:02:11'),
+(985, 1034, 29, 'Mohipur', '2025-05-12 13:02:11', '2025-05-12 13:02:11'),
+(986, 130, 29, 'Patuakhali Sadar', '2025-05-12 13:02:11', '2025-05-12 13:02:11'),
+(987, 474, 29, 'Rangabali', '2025-05-12 13:02:11', '2025-05-12 13:02:11'),
+(988, 998, 29, 'Subidkhali', '2025-05-12 13:02:11', '2025-05-12 13:02:11'),
+(989, 906, 31, 'Bhandaria', '2025-05-12 13:02:12', '2025-05-12 13:02:12'),
+(990, 570, 31, 'kaukhali', '2025-05-12 13:02:12', '2025-05-12 13:02:12'),
+(991, 907, 31, 'Mathbaria', '2025-05-12 13:02:12', '2025-05-12 13:02:12'),
+(992, 571, 31, 'Nazirpur', '2025-05-12 13:02:12', '2025-05-12 13:02:12'),
+(993, 1395, 31, 'Pirojpur-Indurkani', '2025-05-12 13:02:12', '2025-05-12 13:02:12'),
+(994, 132, 31, 'Pirojpur Sadar', '2025-05-12 13:02:12', '2025-05-12 13:02:12'),
+(995, 905, 31, 'Swarupkathi', '2025-05-12 13:02:12', '2025-05-12 13:02:12'),
+(996, 947, 58, 'Baliakandi', '2025-05-12 13:02:12', '2025-05-12 13:02:12'),
+(997, 948, 58, 'Goalanda', '2025-05-12 13:02:12', '2025-05-12 13:02:12'),
+(998, 950, 58, 'Kalukhali', '2025-05-12 13:02:12', '2025-05-12 13:02:12'),
+(999, 949, 58, 'Pangsha', '2025-05-12 13:02:12', '2025-05-12 13:02:12'),
+(1000, 162, 58, 'Rajbari Sadar', '2025-05-12 13:02:12', '2025-05-12 13:02:12'),
+(1001, 577, 4, 'Bagha', '2025-05-12 13:02:12', '2025-05-12 13:02:12'),
+(1002, 497, 4, 'Bagmara', '2025-05-12 13:02:12', '2025-05-12 13:02:12'),
+(1003, 1011, 4, 'Banseshwar', '2025-05-12 13:02:12', '2025-05-12 13:02:12'),
+(1004, 499, 4, 'Charghat', '2025-05-12 13:02:12', '2025-05-12 13:02:12'),
+(1005, 498, 4, 'Durgapur', '2025-05-12 13:02:12', '2025-05-12 13:02:12'),
+(1006, 578, 4, 'Godagari', '2025-05-12 13:02:12', '2025-05-12 13:02:12'),
+(1007, 767, 4, 'Katakhali', '2025-05-12 13:02:12', '2025-05-12 13:02:12'),
+(1008, 495, 4, 'Mohonpur', '2025-05-12 13:02:12', '2025-05-12 13:02:12'),
+(1009, 768, 4, 'Motihar', '2025-05-12 13:02:12', '2025-05-12 13:02:12'),
+(1010, 494, 4, 'Paba', '2025-05-12 13:02:12', '2025-05-12 13:02:12'),
+(1011, 576, 4, 'Puthia', '2025-05-12 13:02:12', '2025-05-12 13:02:12'),
+(1012, 769, 4, 'Rajpara', '2025-05-12 13:02:12', '2025-05-12 13:02:12'),
+(1013, 90, 4, 'Rajshahi Sadar (Boalia)', '2025-05-12 13:02:12', '2025-05-12 13:02:12'),
+(1014, 580, 4, 'Shah Mokdum', '2025-05-12 13:02:12', '2025-05-12 13:02:12'),
+(1015, 1012, 4, 'Sharda', '2025-05-12 13:02:12', '2025-05-12 13:02:12'),
+(1016, 1013, 4, 'Taherpur', '2025-05-12 13:02:13', '2025-05-12 13:02:13'),
+(1017, 496, 4, 'Tanor', '2025-05-12 13:02:13', '2025-05-12 13:02:13'),
+(1018, 672, 59, 'Kaptai', '2025-05-12 13:02:13', '2025-05-12 13:02:13'),
+(1019, 669, 59, 'Kawkhali Thana', '2025-05-12 13:02:13', '2025-05-12 13:02:13'),
+(1020, 163, 59, 'Kotwali Thana', '2025-05-12 13:02:13', '2025-05-12 13:02:13'),
+(1021, 673, 59, 'Nanichhar', '2025-05-12 13:02:13', '2025-05-12 13:02:13'),
+(1022, 674, 59, 'Rajasthali', '2025-05-12 13:02:13', '2025-05-12 13:02:13'),
+(1023, 585, 25, 'Badarganj', '2025-05-12 13:02:13', '2025-05-12 13:02:13'),
+(1024, 586, 25, 'Gangachara', '2025-05-12 13:02:13', '2025-05-12 13:02:13'),
+(1025, 796, 25, 'Haragach Thana', '2025-05-12 13:02:13', '2025-05-12 13:02:13'),
+(1026, 587, 25, 'Kaunia', '2025-05-12 13:02:13', '2025-05-12 13:02:13'),
+(1027, 801, 25, 'Mahiganj Thana', '2025-05-12 13:02:13', '2025-05-12 13:02:13'),
+(1028, 588, 25, 'Mithapukur', '2025-05-12 13:02:13', '2025-05-12 13:02:13'),
+(1029, 589, 25, 'Pirgachha', '2025-05-12 13:02:13', '2025-05-12 13:02:13'),
+(1030, 797, 25, 'Pirganj Thana', '2025-05-12 13:02:13', '2025-05-12 13:02:13'),
+(1031, 799, 25, 'Porshurampur Thana', '2025-05-12 13:02:13', '2025-05-12 13:02:13'),
+(1032, 798, 25, 'Rangpur Cantonment', '2025-05-12 13:02:13', '2025-05-12 13:02:13'),
+(1033, 126, 25, 'Rangpur Sadar(Kotowali Thana)', '2025-05-12 13:02:13', '2025-05-12 13:02:13'),
+(1034, 800, 25, 'Tajhat Thana', '2025-05-12 13:02:13', '2025-05-12 13:02:13'),
+(1035, 658, 51, 'Ashashuni Thana', '2025-05-12 13:02:14', '2025-05-12 13:02:14'),
+(1036, 652, 51, 'Debhata Thana', '2025-05-12 13:02:14', '2025-05-12 13:02:14'),
+(1037, 650, 51, 'Kalaroa', '2025-05-12 13:02:14', '2025-05-12 13:02:14'),
+(1038, 653, 51, 'Kaliganj-Satkhira', '2025-05-12 13:02:14', '2025-05-12 13:02:14'),
+(1039, 155, 51, 'Satkhira Sadar', '2025-05-12 13:02:14', '2025-05-12 13:02:14'),
+(1040, 659, 51, 'Shymnagar', '2025-05-12 13:02:14', '2025-05-12 13:02:14'),
+(1041, 651, 51, 'Tala Thana', '2025-05-12 13:02:14', '2025-05-12 13:02:14'),
+(1042, 662, 64, 'Bhedorganj', '2025-05-12 13:02:14', '2025-05-12 13:02:14'),
+(1043, 663, 64, 'Damudhya', '2025-05-12 13:02:14', '2025-05-12 13:02:14'),
+(1044, 664, 64, 'Gosairhat', '2025-05-12 13:02:14', '2025-05-12 13:02:14'),
+(1045, 665, 64, 'Jajira', '2025-05-12 13:02:14', '2025-05-12 13:02:14'),
+(1046, 666, 64, 'Naria', '2025-05-12 13:02:14', '2025-05-12 13:02:14'),
+(1047, 1073, 64, 'Shakhipur', '2025-05-12 13:02:14', '2025-05-12 13:02:14'),
+(1048, 168, 64, 'Shariatpur Sadar (Palong)', '2025-05-12 13:02:14', '2025-05-12 13:02:14'),
+(1049, 526, 33, 'Jhinaigati', '2025-05-12 13:02:15', '2025-05-12 13:02:15'),
+(1050, 527, 33, 'Nakla', '2025-05-12 13:02:15', '2025-05-12 13:02:15'),
+(1051, 528, 33, 'Nalitabari', '2025-05-12 13:02:15', '2025-05-12 13:02:15'),
+(1052, 134, 33, 'Sherpur Sadar', '2025-05-12 13:02:15', '2025-05-12 13:02:15'),
+(1053, 625, 33, 'Sreebardi', '2025-05-12 13:02:15', '2025-05-12 13:02:15'),
+(1054, 581, 10, 'Belkuchi', '2025-05-12 13:02:15', '2025-05-12 13:02:15'),
+(1055, 1029, 10, 'Chowhali', '2025-05-12 13:02:15', '2025-05-12 13:02:15'),
+(1056, 774, 10, 'Kamarkhanda', '2025-05-12 13:02:15', '2025-05-12 13:02:15'),
+(1057, 780, 10, 'Kazipur', '2025-05-12 13:02:15', '2025-05-12 13:02:15'),
+(1058, 779, 10, 'Rayganj', '2025-05-12 13:02:15', '2025-05-12 13:02:15'),
+(1059, 777, 10, 'Salonga', '2025-05-12 13:02:15', '2025-05-12 13:02:15'),
+(1060, 775, 10, 'Shahjadpur - Shahjadpur', '2025-05-12 13:02:15', '2025-05-12 13:02:15'),
+(1061, 105, 10, 'Sirajganj Sadar', '2025-05-12 13:02:15', '2025-05-12 13:02:15'),
+(1062, 778, 10, 'Tarash', '2025-05-12 13:02:15', '2025-05-12 13:02:15'),
+(1063, 776, 10, 'Ullapara', '2025-05-12 13:02:15', '2025-05-12 13:02:15'),
+(1064, 834, 45, 'Bishwamvarpur', '2025-05-12 13:02:16', '2025-05-12 13:02:16'),
+(1065, 149, 45, 'Chhatak', '2025-05-12 13:02:16', '2025-05-12 13:02:16'),
+(1066, 836, 45, 'Derai', '2025-05-12 13:02:16', '2025-05-12 13:02:16'),
+(1067, 835, 45, 'Dharmapasha', '2025-05-12 13:02:16', '2025-05-12 13:02:16'),
+(1068, 837, 45, 'Dowarabazar', '2025-05-12 13:02:16', '2025-05-12 13:02:16'),
+(1069, 619, 45, 'Jagnnathpur', '2025-05-12 13:02:16', '2025-05-12 13:02:16'),
+(1070, 838, 45, 'Jamalganj', '2025-05-12 13:02:16', '2025-05-12 13:02:16'),
+(1071, 840, 45, 'Salla', '2025-05-12 13:02:16', '2025-05-12 13:02:16'),
+(1072, 839, 45, 'Shantiganj', '2025-05-12 13:02:16', '2025-05-12 13:02:16'),
+(1073, 148, 45, 'Sunamganj Sadar', '2025-05-12 13:02:16', '2025-05-12 13:02:16'),
+(1074, 841, 45, 'Tahirpur', '2025-05-12 13:02:16', '2025-05-12 13:02:16'),
+(1075, 611, 3, 'Balaganj', '2025-05-12 13:02:16', '2025-05-12 13:02:16'),
+(1076, 461, 3, 'Beanibazar', '2025-05-12 13:02:16', '2025-05-12 13:02:16'),
+(1077, 612, 3, 'Bishwanath', '2025-05-12 13:02:16', '2025-05-12 13:02:16'),
+(1078, 618, 3, 'Companyganj', '2025-05-12 13:02:16', '2025-05-12 13:02:16'),
+(1079, 831, 3, 'Dakshin Surma', '2025-05-12 13:02:16', '2025-05-12 13:02:16'),
+(1080, 613, 3, 'Fenchuganj', '2025-05-12 13:02:16', '2025-05-12 13:02:16'),
+(1081, 615, 3, 'Golapganj', '2025-05-12 13:02:16', '2025-05-12 13:02:16'),
+(1082, 614, 3, 'Gowainghat', '2025-05-12 13:02:16', '2025-05-12 13:02:16'),
+(1083, 616, 3, 'Jaintapur', '2025-05-12 13:02:16', '2025-05-12 13:02:16'),
+(1084, 617, 3, 'Kanaighat', '2025-05-12 13:02:16', '2025-05-12 13:02:16'),
+(1085, 832, 3, 'Osmani Nagar', '2025-05-12 13:02:16', '2025-05-12 13:02:16'),
+(1086, 89, 3, 'Sylhet Sadar', '2025-05-12 13:02:16', '2025-05-12 13:02:16'),
+(1087, 1519, 3, 'Ward No-01', '2025-05-12 13:02:16', '2025-05-12 13:02:16'),
+(1088, 833, 3, 'Zakiganj', '2025-05-12 13:02:16', '2025-05-12 13:02:16'),
+(1089, 535, 13, 'Bashail', '2025-05-12 13:02:17', '2025-05-12 13:02:17'),
+(1090, 536, 13, 'Bhuapur', '2025-05-12 13:02:17', '2025-05-12 13:02:17'),
+(1091, 537, 13, 'Delduar', '2025-05-12 13:02:17', '2025-05-12 13:02:17'),
+(1092, 675, 13, 'Dhanbari', '2025-05-12 13:02:17', '2025-05-12 13:02:17'),
+(1093, 538, 13, 'Ghatail', '2025-05-12 13:02:17', '2025-05-12 13:02:17'),
+(1094, 539, 13, 'Gopalpur', '2025-05-12 13:02:17', '2025-05-12 13:02:17'),
+(1095, 540, 13, 'Kalihati', '2025-05-12 13:02:17', '2025-05-12 13:02:17'),
+(1096, 541, 13, 'Madhupur', '2025-05-12 13:02:17', '2025-05-12 13:02:17'),
+(1097, 542, 13, 'Mirzapur', '2025-05-12 13:02:17', '2025-05-12 13:02:17'),
+(1098, 543, 13, 'Nagarpur', '2025-05-12 13:02:17', '2025-05-12 13:02:17'),
+(1099, 544, 13, 'Sakhipur', '2025-05-12 13:02:17', '2025-05-12 13:02:17'),
+(1100, 109, 13, 'Tangail Sadar', '2025-05-12 13:02:17', '2025-05-12 13:02:17'),
+(1101, 951, 36, 'Baliadangi', '2025-05-12 13:02:17', '2025-05-12 13:02:17'),
+(1102, 952, 36, 'Haripur', '2025-05-12 13:02:17', '2025-05-12 13:02:17'),
+(1103, 953, 36, 'Pirganj', '2025-05-12 13:02:17', '2025-05-12 13:02:17'),
+(1104, 954, 36, 'Ranisankail', '2025-05-12 13:02:17', '2025-05-12 13:02:17'),
+(1105, 955, 36, 'Ruhiya', '2025-05-12 13:02:17', '2025-05-12 13:02:17'),
+(1106, 137, 36, 'Thakurgaon Sadar', '2025-05-12 13:02:17', '2025-05-12 13:02:17');
+
+
+ALTER TABLE `courier_settings`
+  ADD PRIMARY KEY (`id`);
+
+
+ALTER TABLE `parcel_handovers`
+  ADD PRIMARY KEY (`id`);
+
+
+ALTER TABLE `pathao_cities`
+  ADD PRIMARY KEY (`id`);
+
+
+ALTER TABLE `pathao_zones`
+  ADD PRIMARY KEY (`id`);
+
+
+ALTER TABLE `courier_settings`
+  MODIFY `id` bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=2;
+
+
+ALTER TABLE `parcel_handovers`
+  MODIFY `id` bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT;
+
+
+ALTER TABLE `pathao_cities`
+  MODIFY `id` bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=65;
+
+
+ALTER TABLE `pathao_zones`
+  MODIFY `id` bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=1107;
+COMMIT;
+
+
+
+
+
+
+
+
+
+
+ALTER TABLE `stores` ADD `color` VARCHAR(255) NULL AFTER `id`, ADD `logo` VARCHAR(255) NULL AFTER `color`;
+
+ALTER TABLE `sales` ADD `customer_note` VARCHAR(255) NULL AFTER `status`, ADD `staff_note` VARCHAR(255) NULL AFTER `customer_note`;
+
+ALTER TABLE `sales` ADD `consignment_id` VARCHAR(255) NULL AFTER `courier_id`;
+
+ALTER TABLE `stores` ADD `pathao_store_id` VARCHAR(100) NULL AFTER `invoice_prefix`;
+
+ALTER TABLE `sales` ADD `city_id` BIGINT NULL AFTER `courier_id`, ADD `zone_id` BIGINT NULL AFTER `city_id`;
+
+
+ALTER TABLE `sales` ADD `courier_status` VARCHAR(255) NULL AFTER `consignment_id`, ADD `courier_status_reason` VARCHAR(255) NULL AFTER `courier_status`, ADD `courier_api_response` TEXT NULL AFTER `courier_status_reason`;
+
+
+=========17-03-25=============
+
+ALTER TABLE `stores` ADD `ep_orders` VARCHAR(255) NULL AFTER `ep_fetch_sale`;
+

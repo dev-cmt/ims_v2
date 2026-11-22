@@ -1,0 +1,116 @@
+http://localhost/ims_01/public/api/get-pathao
+
+
+array:4 [▼
+  "message" => "orders"
+  "type" => "success"
+  "code" => 200
+  "data" => array:67 [▼
+    "order_id" => "DO060826U4GGQK"
+    "order_consignment_id" => "DO060826U4GGQK"
+    "order_created_at" => "2026-08-06 12:47:38"
+    "order_description" => """
+      1 x Dustbin 2pcs
+      1 x 18 মশলা স্টোরেজ স্ট্যান্ড
+      """
+    "merchant_order_id" => "OTH0608NDRQU"
+    "recipient_name" => "Hridoy"
+    "recipient_address" => "Sachna.jamalgonj Sunamganj"
+    "recipient_phone" => "01716602175"
+    "recipient_secondary_phone" => null
+    "customer_city_id" => 45
+    "customer_zone_id" => 838
+    "customer_area_id" => null
+    "order_amount" => 2190
+    "total_fee" => 149
+    "city_name" => "Sunamganj"
+    "zone_name" => "Jamalganj"
+    "short_link" => "https://ptho.app/JQgYhp"
+    "area_name" => null
+    "promo_discount" => 0
+    "discount" => 50
+    "discount_type" => "merchants_slab_wise_discount"
+    "cod_fee" => 4
+    "additional_charge" => 0
+    "compensation_cost" => 0
+    "delivery_type" => 48
+    "delivery_fee" => 195
+    "total_weight" => 3
+    "cash_on_delivery" => "Yes"
+    "order_status" => "Partial Delivery"
+    "order_delivery_hub_id" => 437
+    "order_status_updated_at" => "2026-08-08 07:27:17"
+    "store_name" => "othor.bd"
+    "store_id" => 84074
+    "sorted_at" => "2026-08-06 16:11:58"
+    "order_type" => "Delivery"
+    "item_type" => "Parcel"
+    "order_type_id" => 1
+    "item_type_id" => 2
+    "item_quantity" => 2
+    "sku_hash_id" => null
+    "item_description" => """
+      1 x Dustbin 2pcs
+      1 x 18 মশলা স্টোরেজ স্ট্যান্ড
+      """
+    "modification_notes" => null
+    "failed_reason" => "partial-delivery with 800 Tk for Merchant requested for partial delivery"
+    "delivery_instruction" => """
+      2pcs
+      18মশলা স্টোরেজ স্ট্যান্ড
+      """
+    "color" => "green"
+    "billing_status" => "Paid"
+    "ticket_id" => null
+    "is_incomplete" => 0
+    "delivery_method" => 2
+    "delivery_string" => "7545"
+    "pickup_method" => 0
+    "pickup_string" => ""
+    "c2c_info" => null
+    "invoice_id" => "090826OEGTFNA"
+    "delivery_slip" => null
+    "is_reprocessable" => false
+    "failed_attempt" => 0
+    "reschedule_status" => null
+    "rescheduled_date" => null
+    "transfer_status_id" => 26
+    "can_reschedule_delivery" => false
+    "is_recipient_flagged" => false
+    "is_point_delivery" => false
+    "can_place_execution_request" => false
+    "execution_request_type" => null
+    "contact_collectable_amount_update_status" => array:5 [▶]
+    "no_entry_images" => []
+  ]
+]
+
+
+
+
+
+
+http://localhost/ims_01/public/api/get-carrybee
+
+array:3 [▼
+  "error" => false
+  "message" => "Order details"
+  "data" => array:15 [▼
+    "transfer_status" => "Delivered"
+    "store_id" => "52"
+    "consignment_id" => "F0803QU6NUP"
+    "merchant_order_id" => "OTH0308XISEY"
+    "recipient_name" => "Shakil"
+    "recipient_phone" => "8801611521665"
+    "recipient_address" => "Masdair narayanjang Fotulla thana"
+    "collectable_amount" => "1140"
+    "collected_amount" => "1140"
+    "cod_fee" => 0
+    "delivery_fee" => "70"
+    "attempt" => 1
+    "updated_at" => "2026-08-04T14:24:00+06:00"
+    "invoice_id" => "I060826652MT3"
+    "payment_status" => "Paid"
+  ]
+]
+

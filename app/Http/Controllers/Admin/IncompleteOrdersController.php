@@ -1,0 +1,359 @@
+<?php
+
+namespace App\Http\Controllers\Admin;
+
+use App\Models\ProductAttribute;
+use App\Http\Controllers\Controller;
+use App\Models\Attribute;
+use App\Models\AttributeItem;
+use App\Models\Product;
+use App\Models\User;
+use App\Models\Sale;
+use App\Models\SaleItem;
+use App\Models\Customer;
+use App\Models\AbandonedCart;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Str;
+use Illuminate\Support\Arr;
+
+class IncompleteOrdersController extends Controller
+{
+    //index method
+    public function index()
+    {
+        $data = AbandonedCart::latest()->paginate(10);
+        return view('backEnd.incomplete-orders.index', compact('data'));
+    }
+
+    public function createOrder(Request $request, $id)
+    {
+        DB::transaction(function () use ($id) {
+
+            // 1️⃣ Find abandoned cart
+            $abandoned = AbandonedCart::findOrFail($id);
+
+            // dd($abandoned);
+            // 2️⃣ Get related store info
+            $store = DB::table('stores')->find($abandoned->store_id);
+
+            // 3️⃣ Create/Get customer
+            $customer = Customer::updateOrCreate(
+                ['phone' => $abandoned->customer_phone],
+                [
+                    'name'    => $abandoned->customer_name,
+                    'address' => $abandoned->customer_address,
+                ]
+            );
+
+            // 4️⃣ Generate invoice number
+            do {
+                $day    = now()->format('d');
+                $month  = now()->format('m');
+                $random = strtoupper(Str::random(5)); // e.g., XDJE4
+
+                $invoice_id = $store->invoice_prefix . $day . $month . $random;
+
+            } while (Sale::where('invoice_no', $invoice_id)->exists());
+
+            // 5️⃣ Create Sale
+            $sale = Sale::create([
+                'p_id'          => $abandoned->id,
+                'store_id'      => $abandoned->store_id,
+                'customer_id'   => $customer->id,
+                'invoice_no'    => $invoice_id,
+                'customer_name' => $abandoned->customer_name,
+                'customer_phone' => $abandoned->customer_phone,
+                'customer_address'=> $abandoned->customer_address,
+                'date'          => now(),
+                'shipping_cost' => $abandoned->shipping_cost,
+                'discount'      => $abandoned->discount,
+                'sub_total'     => $abandoned->subtotal,
+                'total'         => $abandoned->total,
+                'paid'          => 0,
+                'due'           => $abandoned->total ?? 0,
+                'status'        => 0,
+                'customer_note' => null,
+                'note'          => null,
+                'source'        => 'incomplete',
+            ]);
+
+            // 6️⃣ Insert Sale Items
+            $items = json_decode($abandoned->abandoned_item, true);
+            foreach ($items as $item) {
+                $variantAttrIds = [];
+                if (!empty($item['attributes']) && is_array($item['attributes'])) {
+                    foreach ($item['attributes'] as $attrName => $attrValue) {
+                        if ($attrName === 'variant_value') {
+                            $variantAttrIds = array_merge(
+                                $variantAttrIds,
+                                array_map('strval', array_filter(array_map('trim', explode(',', (string) $attrValue))))
+                            );
+                            continue;
+                        }
+
+                        if (in_array(strtolower($attrName), ['sku', 'variant', 'slug', 'image'], true)) {
+                            continue;
+                        }
+
+                        // Create or get attribute
+                        $attribute = Attribute::firstOrCreate(['name' => $attrName]);
+
+                        // Create or get attribute item
+                        $attributeItem = AttributeItem::firstOrCreate([
+                            'attribute_id' => $attribute->id,
+                            'name'         => $attrValue,
+                        ]);
+
+                        $variantAttrIds[] = (string) $attributeItem->id;
+                    }
+                }
+
+                $product = DB::table('products')->find($item['product_id']);
+                SaleItem::create([
+                    'sale_id'        => $sale->id,
+                    'product_id'     => $item['product_id'],
+                    'sku'            => $item['sku'] ?? ($product->sku ?? ''),
+                    'quantity'       => $item['qty'],
+                    'item_out'       => $product->stock_out ?? 1,
+                    'purchase_price' => $item['price'] * 0.75,  // $product->product_cost
+                    'unit_price'     => $item['price'],         // $product->sale_price,
+                    'attributes'     => json_encode($variantAttrIds),
+                ]);
+            }
+
+            /* ---------- UPDATE Sales IMS ---------- */
+            // $subTotal = DB::table('sale_items')->where('sale_id', $sale->id)->sum(DB::raw('unit_price * quantity'));
+            // $shipping = $abandoned->shipping_cost ?? 0;
+            // $discount = $abandoned->discount ?? 0;
+            // $total = $subTotal + $shipping - $discount;
+
+            // $sale->update([
+            //     'sub_total' => $subTotal,
+            //     'total'     => $total,
+            //     'due'       => $total,
+            // ]);
+
+            // 8️⃣ Remove the abandoned cart entry
+            $abandoned->delete();
+
+            // ----------------- ASSIGN EMPLOYEE -----------------
+            if (Auth::user()->role_id == 4) {
+                $sale->update(['assigned_to' => Auth::user()->id]);
+            }else{
+                $employees = User::where('role_id', 4)->where('status', 1)->get();
+
+                $storeEmployees = $employees->where('store_id', $sale->get_store->id);
+                if ($storeEmployees->count() > 0) {
+                    $employee = $storeEmployees->random();
+                }else{
+                    $employee = $employees->count() > 0 ? $employees->random() : null;
+                }
+                if ($employee) {
+                    $sale->update(['assigned_to' => $employee->id]);
+                }
+            }
+        });
+
+        return redirect()->back()->with('success', 'Order Created Successfully From Incomplete Order');
+    }
+
+    // delete abandoned cart
+    public function delete($id)
+    {
+        $data = AbandonedCart::findOrFail($id);
+        $data->delete();
+        return redirect()->back()->with('success', 'Incompleted Order Deleted Successfully');
+    }
+
+    public function noteUpdate(Request $request)
+    {
+        AbandonedCart::find($request->id)->update([
+            'note' => $request->note
+        ]);
+        return back()->with('success', 'Note Updated Successfully');
+    }
+
+    public function editModal($id)
+    {
+        $order = AbandonedCart::findOrFail($id);
+        $abandonedItems = json_decode($order->abandoned_item, true) ?? [];
+
+        $items = [];
+        foreach ($abandonedItems as $key => $item) {
+            $product = Product::find($item['product_id'] ?? null);
+            if (!$product) continue;
+
+            $assignedIds = [];
+            if (!empty($item['attributes']) && is_array($item['attributes'])) {
+                foreach ($item['attributes'] as $attrName => $attrValue) {
+                    if ($attrName === 'variant_value') {
+                        $assignedIds = array_merge(
+                            $assignedIds,
+                            array_map('strval', array_filter(array_map('trim', explode(',', (string) $attrValue))))
+                        );
+                        continue;
+                    }
+
+                    if (in_array(strtolower($attrName), ['sku', 'variant', 'slug', 'image'], true)) {
+                        continue;
+                    }
+
+                    $attrItem = DB::table('attribute_items')
+                        ->join('attributes', 'attributes.id', '=', 'attribute_items.attribute_id')
+                        ->where('attributes.name', $attrName)
+                        ->where('attribute_items.name', $attrValue)
+                        ->select('attribute_items.id')
+                        ->first();
+                    if ($attrItem) {
+                        $assignedIds[] = (string) $attrItem->id;
+                    }
+                }
+            }
+
+            $items[] = [
+                'row_id'       => uniqid('row_'),
+                'product_id'   => $product->id,
+                'product_name' => $product->name,
+                'has_variant'  => $product->has_variant,
+                'qty'          => $item['qty'] ?? 1,
+                'price'        => $item['price'] ?? ($product->sale_price > 0 ? $product->sale_price : $product->regular_price),
+                'sku'          => $item['sku'] ?? $product->sku,
+                'product'      => $product,
+                'assignedIds'  => $assignedIds,
+            ];
+        }
+
+        $allProducts = Product::where('status', 1)->select('id', 'name', 'sku')->get();
+
+        $html = view('backEnd.incomplete-orders.edit_modal_content', compact('order', 'items', 'allProducts'))->render();
+
+        return response()->json([
+            'status' => 'success',
+            'html'   => $html
+        ]);
+    }
+
+    public function getProductRow(Request $request)
+    {
+        $product = Product::find($request->product_id);
+        if (!$product) {
+            return response()->json(['error' => 'Product not found'], 404);
+        }
+
+        $price = $product->sale_price > 0 ? $product->sale_price : $product->regular_price;
+        $uniqRow = uniqid('row_');
+
+        $item = [
+            'row_id'       => $uniqRow,
+            'product_id'   => $product->id,
+            'product_name' => $product->name,
+            'has_variant'  => $product->has_variant,
+            'qty'          => 1,
+            'price'        => $price,
+            'sku'          => $product->sku,
+            'product'      => $product,
+            'assignedIds'  => [],
+        ];
+
+        $html = view('backEnd.incomplete-orders.product_row', compact('item'))->render();
+
+        return response()->json([
+            'status' => 'success',
+            'html'   => $html
+        ]);
+    }
+
+    public function getVariantDetails(Request $request)
+    {
+        $attrIds = array_values($request->attribute_ids ?? []);
+        sort($attrIds);
+        $attributes = json_encode(array_map('strval', $attrIds), JSON_UNESCAPED_SLASHES);
+
+        $variant = ProductAttribute::where('product_id', $request->product_id)
+            ->whereRaw('BINARY attribute_item_ids = ?', [$attributes])
+            ->first();
+
+        if ($variant) {
+            return response()->json([
+                'status' => 'success',
+                'price'  => $variant->variant_price ?? null,
+                'sku'    => $variant->variant_sku ?? null
+            ]);
+        }
+
+        return response()->json([
+            'status' => 'not_found'
+        ]);
+    }
+
+    public function update(Request $request)
+    {
+        $request->validate([
+            'id'            => 'required|exists:abandoned_carts,id',
+            'customer_name' => 'required|string',
+            'customer_phone'=> 'required|string',
+        ]);
+
+        $order = AbandonedCart::findOrFail($request->id);
+
+        $abandonedItems = [];
+        $subtotal = 0;
+
+        if ($request->has('product_id') && is_array($request->product_id)) {
+            foreach ($request->product_id as $index => $productId) {
+                $rowId = $request->row_ids[$index] ?? $index;
+                $qty = (int) ($request->qty[$index] ?? 1);
+                $price = (float) ($request->price[$index] ?? 0);
+                $product = Product::find($productId);
+
+                if (!$product) continue;
+
+                $itemSubtotal = $qty * $price;
+                $subtotal += $itemSubtotal;
+
+                $attributesMap = [];
+                if ($product->has_variant && isset($request->attribute_choice[$rowId]) && is_array($request->attribute_choice[$rowId])) {
+                    foreach ($request->attribute_choice[$rowId] as $attrId => $attrItemId) {
+                        $attribute = Attribute::find($attrId);
+                        $attributeItem = AttributeItem::find($attrItemId);
+
+                        if ($attribute && $attributeItem) {
+                            $attributesMap[$attribute->name] = $attributeItem->name;
+                        }
+                    }
+                }
+
+                $abandonedItems[] = [
+                    'product_id' => (int) $productId,
+                    'qty'        => $qty,
+                    'price'      => $price,
+                    'sku'        => $product->sku ?? '',
+                    'attributes' => $attributesMap
+                ];
+            }
+        }
+
+        $shippingCost = (float) ($request->shipping_cost ?? 0);
+        $discount = (float) ($request->discount ?? 0);
+        $total = max(0, $subtotal + $shippingCost - $discount);
+
+        $order->update([
+            'customer_name'    => $request->customer_name,
+            'customer_phone'   => $request->customer_phone,
+            'customer_address' => $request->customer_address,
+            'shipping_cost'    => $shippingCost,
+            'discount'         => $discount,
+            'subtotal'         => $subtotal,
+            'total'            => $total,
+            'note'             => $request->note,
+            'abandoned_item'   => json_encode($abandonedItems),
+        ]);
+
+        return response()->json([
+            'status'  => 'success',
+            'message' => 'Incomplete Order Updated Successfully'
+        ]);
+    }
+}
