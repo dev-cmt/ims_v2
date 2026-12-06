@@ -3,6 +3,8 @@
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\API;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\DB;
 
 /*
 |--------------------------------------------------------------------------
@@ -70,8 +72,6 @@ use App\Models\Attribute;
 use App\Models\AttributeItem;
 use App\Models\ProductAttribute;
 use App\Models\Category;
-
-
 
 Route::get('/get-products', function () {
     try {
@@ -351,11 +351,6 @@ Route::get('/get-products', function () {
     }
 });
 
-
-
-
-
-
 Route::get('/img-download', function () {
     $processed = 0;
     $failed = 0;
@@ -539,12 +534,118 @@ if (!function_exists('uploadProductImage')) {
     }
 }
 
+
+/**--------------------------------------------------------------------------
+ | Product Converting images (Loop 50 products then first 50 skip then next 50)
+ | Send image URL to store websites
+ | Existing image will be removed from store websites if the image is updated
+ | Thumbnail images will be generated for the uploaded images
+ | Thumbnail 400x400
+ | Image size 800x800
+ | Hover image size 800x800
+ | Gallery images 800x800
+ */
+Route::get('/convert-images', function () {
+    @set_time_limit(0);
+
+    $convert = function (?string $path, int $w, int $h, ?string $deleteOld = null): ?string {
+        if (empty($path)) return null;
+        $clean = ltrim(str_replace('\\', '/', trim($path)), '/');
+        $file = public_path(Str::startsWith($clean, 'public/') ? substr($clean, 7) : $clean);
+        if (!is_file($file) || !($info = @getimagesize($file))) return null;
+
+        [$ow, $oh, $type] = $info;
+        $src = null;
+        switch ($type) {
+            case IMAGETYPE_JPEG: $src = @imagecreatefromjpeg($file); break;
+            case IMAGETYPE_PNG:  $src = @imagecreatefrompng($file); break;
+            case IMAGETYPE_GIF:  $src = @imagecreatefromgif($file); break;
+            case IMAGETYPE_WEBP: $src = function_exists('imagecreatefromwebp') ? @imagecreatefromwebp($file) : null; break;
+        }
+        if (!$src) return null;
+
+        $dst = imagecreatetruecolor($w, $h);
+        if (in_array($type, [IMAGETYPE_PNG, IMAGETYPE_GIF, IMAGETYPE_WEBP])) {
+            imagealphablending($dst, false);
+            imagesavealpha($dst, true);
+            imagefilledrectangle($dst, 0, 0, $w, $h, imagecolorallocatealpha($dst, 255, 255, 255, 127));
+        }
+        imagecopyresampled($dst, $src, 0, 0, 0, 0, $w, $h, $ow, $oh);
+
+        $dir = public_path('uploads');
+        if (!is_dir($dir)) mkdir($dir, 0777, true);
+        $name = (Str::slug(pathinfo($clean, PATHINFO_FILENAME)) ?: 'image') . '_' . uniqid() . '.webp';
+        $ok = @imagewebp($dst, $dir . '/' . $name, 90);
+        imagedestroy($src);
+        imagedestroy($dst);
+
+        if (!$ok) return null;
+        $newPath = 'uploads/' . $name;
+        if ($deleteOld && $deleteOld !== $newPath) ImageHelper::deleteImage($deleteOld);
+        return $newPath;
+    };
+
+    $skip = 0;
+    $processed = 0;
+    $updated = 0;
+
+    while (true) {
+        $products = Product::orderBy('id')->skip($skip)->take(50)->get();
+        if ($products->isEmpty()) break;
+
+        foreach ($products as $product) {
+            $changes = [];
+            $storeIds = $product->store_ids;
+
+            if ($product->image) {
+                if ($thumb = $convert($product->image, 400, 400, $product->thumbnail)) {
+                    $changes['thumbnail'] = $thumb;
+                    if ($storeIds) ImageHelper::sendImageToStoreWebsites(public_path($thumb), $storeIds, $product->thumbnail);
+                }
+                if ($img = $convert($product->image, 800, 800, $product->image)) {
+                    $changes['image'] = $img;
+                    if ($storeIds) ImageHelper::sendImageToStoreWebsites(public_path($img), $storeIds, $product->image);
+                }
+            }
+
+            if ($product->hover_image && ($hover = $convert($product->hover_image, 800, 800, $product->hover_image))) {
+                $changes['hover_image'] = $hover;
+                if ($storeIds) ImageHelper::sendImageToStoreWebsites(public_path($hover), $storeIds, $product->hover_image);
+            }
+
+            $gallery = is_array($product->image_gallery) ? $product->image_gallery : (json_decode($product->image_gallery ?? '[]', true) ?: []);
+            if (!empty($gallery)) {
+                $newGallery = [];
+                foreach ($gallery as $gImg) {
+                    if ($newG = $convert($gImg, 800, 800, $gImg)) {
+                        $newGallery[] = $newG;
+                        if ($storeIds) ImageHelper::sendImageToStoreWebsites(public_path($newG), $storeIds, $gImg);
+                    } elseif ($gImg) {
+                        $newGallery[] = $gImg;
+                    }
+                }
+                $changes['image_gallery'] = $newGallery;
+            }
+
+            if (!empty($changes)) {
+                $product->update($changes);
+                $updated++;
+            }
+            $processed++;
+        }
+
+        $skip += 50;
+    }
+
+    return response()->json(['processed' => $processed, 'updated' => $updated]);
+});
+
+
 /*
 |--------------------------------------------------------------------------
 | Courier API Routes  –  Pathao / Carrybee / RedX / Steadfast
 |--------------------------------------------------------------------------
 */
-use Illuminate\Support\Facades\Log;
 
 Route::get('/get-pathao', function () {
     $consignmentId = 'DO060826U4GGQK'; // OTH0208IXUSM

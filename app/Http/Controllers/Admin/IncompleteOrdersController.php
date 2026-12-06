@@ -111,10 +111,35 @@ class IncompleteOrdersController extends Controller
                 }
 
                 $product = DB::table('products')->find($item['product_id']);
+                $variant = null;
+                $sku = $item['sku'] ?? ($product->sku ?? null);
+
+                if (!empty($variantAttrIds)) {
+                    sort($variantAttrIds);
+                    $variantAttributes = json_encode(array_map('strval', $variantAttrIds), JSON_UNESCAPED_SLASHES);
+                    $variant = ProductAttribute::where('product_id', $item['product_id'])
+                        ->whereRaw('BINARY attribute_item_ids = ?', [$variantAttributes])
+                        ->first();
+                }
+
+                if (!$variant && $sku) {
+                    $variant = ProductAttribute::where('product_id', $item['product_id'])
+                        ->where(function ($q) use ($sku) {
+                            $q->where('variant_sku', $sku)->orWhere('variant_code', $sku);
+                        })->first();
+                }
+
+                $itemCode = $variant
+                    ? ($variant->variant_code ?: $variant->variant_sku)
+                    : ($item['item_code'] ?? $product->product_code ?? null);
+
+                $itemCode = !empty(trim((string) $itemCode)) ? trim((string) $itemCode) : null;
+
                 SaleItem::create([
                     'sale_id'        => $sale->id,
                     'product_id'     => $item['product_id'],
-                    'sku'            => $item['sku'] ?? ($product->sku ?? ''),
+                    'sku'            => $sku,
+                    'item_code'      => $itemCode,
                     'quantity'       => $item['qty'],
                     'item_out'       => $product->stock_out ?? 1,
                     'purchase_price' => $item['price'] * 0.75,  // $product->product_cost

@@ -9,6 +9,7 @@ use App\Models\HomeSlide;
 use App\Models\Page;
 use App\Models\Product;
 use App\Models\ProductAttributeImage;
+use App\Models\PurchaseItem;
 use App\Models\ReviewRating;
 use App\Models\ShippingMethod;
 use App\Models\Store;
@@ -159,14 +160,24 @@ class AppController extends Controller
 
         $products = $query->select(
             'id', 'parent_id', 'category_ids', 'store_ids', 'name', 'slug', 'sku',
-            'image', 'hover_image', 'image_gallery', 'has_variant', 'choice_attributes',
-            'regular_price', 'sale_price', 'alert_quantity',
+            'image', 'thumbnail', 'hover_image', 'image_gallery', 'has_variant', 'choice_attributes',
+            'regular_price', 'sale_price', 'alert_quantity', 'total_stock',
             'combo_products', 'delivery_text', 'product_tag', 'position', 'free_shipping', 'related_products', 'status'
         )->orderBy('position', 'desc')->orderBy('id', 'desc')->get();
 
+        // Batch load purchase items to calculate stock flow efficiently
+        $allProductIds = $products->pluck('id')->all();
+        $parentIds     = array_filter($products->pluck('parent_id')->all());
+        $childIds      = Product::whereIn('parent_id', $allProductIds)->pluck('id')->all();
+        $allIds        = array_unique(array_merge($allProductIds, $parentIds, $childIds));
+
+        $purchaseItemsGrouped = PurchaseItem::whereIn('product_id', $allIds)
+            ->get(['product_id', 'item_code', 'sku', 'quantity'])
+            ->groupBy('product_id');
+
         // Enrich each product with resolved attribute groups & formatted image paths
-        $products->transform(function ($product) {
-            return $this->formatProduct($product);
+        $products->transform(function ($product) use ($purchaseItemsGrouped) {
+            return $this->formatProduct($product, $purchaseItemsGrouped);
         });
 
         return response()->json([
@@ -186,12 +197,28 @@ class AppController extends Controller
             ], 404);
         }
 
+        $description = $product->description;
+        if (!empty($description)) {
+            $description = preg_replace_callback(
+                '/<img\b([^>]*?)src\s*=\s*(["\'])([^"\']+)\2([^>]*)>/i',
+                function ($matches) {
+                    $src = trim($matches[3]);
+                    if (Str::startsWith($src, ['http://', 'https://', 'data:', '//'])) {
+                        return $matches[0];
+                    }
+                    $fullUrl = asset(ltrim($src, '/'));
+                    return '<img' . $matches[1] . 'src=' . $matches[2] . $fullUrl . $matches[2] . $matches[4] . '>';
+                },
+                $description
+            );
+        }
+
         return response()->json([
             'success' => true,
             'description' => [
                 'id'          => $product->id,
                 'name'        => $product->name,
-                'description' => $product->description,
+                'description' => $description,
             ],
         ]);
     }
@@ -200,7 +227,7 @@ class AppController extends Controller
      * Format a product with resolved attribute groups,
      * gallery images, hover images, and variant transformations.
      */
-    private function formatProduct($product)
+    private function formatProduct($product, $purchaseItemsGrouped = null)
     {
         // Combo products may have multiple category IDs, while the legacy
         // get_category relation only resolves a single category.
@@ -220,6 +247,10 @@ class AppController extends Controller
 
         if ($product->image) {
             $product->image = $this->formatImageUrl($product->image);
+        }
+
+        if ($product->thumbnail) {
+            $product->thumbnail = $this->formatImageUrl($product->thumbnail);
         }
 
         if ($product->hover_image) {
@@ -242,9 +273,20 @@ class AppController extends Controller
             $product->related_products = [];
         }
 
-        // Format variant image paths in get_product_attributes
+        // Collect purchase items for this product and its parent/child relationships
+        $relatedIds = array_merge([$product->id], $product->parent_id ? [$product->parent_id] : []);
+        $items = collect();
+        if ($purchaseItemsGrouped) {
+            foreach ($relatedIds as $rId) {
+                $items = $items->concat($purchaseItemsGrouped->get($rId, collect()));
+            }
+        }
+
+        $totalStock = 0;
+
+        // Format variant image paths & variant_stock in get_product_attributes
         if ($product->get_product_attributes && $product->get_product_attributes->isNotEmpty()) {
-            $product->get_product_attributes->transform(function ($variant) use ($attrImages, $product) {
+            $product->get_product_attributes->transform(function ($variant) use ($attrImages, $product, $items, $purchaseItemsGrouped, &$totalStock) {
                 $itemIds = is_string($variant->attribute_item_ids)
                     ? (json_decode($variant->attribute_item_ids, true) ?? [])
                     : (array) $variant->attribute_item_ids;
@@ -268,8 +310,31 @@ class AppController extends Controller
                 $variant->variant_image = $formattedVariantImage;
                 $variant->item_code     = $variant->variant_code ?: $variant->variant_sku;
 
+                // Flow variant stock from PurchaseItem
+                if ($purchaseItemsGrouped) {
+                    $vStock = (int) $items->filter(function ($pi) use ($variant) {
+                        if ($variant->variant_code && $pi->item_code === $variant->variant_code) return true;
+                        if ($variant->variant_sku && $pi->sku === $variant->variant_sku) return true;
+                        return false;
+                    })->sum('quantity');
+                } else {
+                    $vStock = (int) $variant->purchase_stock;
+                }
+
+                $variant->variant_stock = max(0, $vStock);
+                $totalStock += $variant->variant_stock;
+
                 return $variant;
             });
+
+            $product->total_stock = max(0, $totalStock);
+        } else {
+            // Single/Non-variant product total_stock from PurchaseItem
+            if ($purchaseItemsGrouped) {
+                $product->total_stock = max(0, (int) $items->sum('quantity'));
+            } else {
+                $product->total_stock = max(0, (int) PurchaseItem::whereIn('product_id', $relatedIds)->sum('quantity'));
+            }
         }
 
         return $product;

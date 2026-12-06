@@ -158,13 +158,13 @@ class ImageHelper
      * @param  array|string|null  $storeIds
      * @return array
      */
-    public static function uploadGallery($files, string $folder = 'uploads', $storeIds = null): array
+    public static function uploadGallery($files, string $folder = 'uploads', $storeIds = null, ?int $width = null, ?int $height = null): array
     {
         $gallery = [];
         if (is_array($files)) {
             foreach ($files as $file) {
                 if ($file && $file->isValid()) {
-                    $path = self::uploadImage($file, $folder, null, null, null, true, $storeIds);
+                    $path = self::uploadImage($file, $folder, null, $width, $height, true, $storeIds);
                     if ($path) {
                         $gallery[] = $path;
                     }
@@ -353,9 +353,12 @@ class ImageHelper
             return;
         }
 
-        // 1. Feature image
+        // 1. Feature image & Thumbnail
         if (!empty($product->image)) {
             self::sendImageToStoreWebsites($product->image, $storeIds);
+        }
+        if (!empty($product->thumbnail)) {
+            self::sendImageToStoreWebsites($product->thumbnail, $storeIds);
         }
 
         // 2. Hover image
@@ -388,5 +391,88 @@ class ImageHelper
                 }
             }
         }
+    }
+
+    /**
+     * Extract base64-encoded images from HTML description, save them locally as WebP,
+     * and replace their src attributes with the local relative path.
+     *
+     * @param  string|null  $html
+     * @param  string  $folder
+     * @return string|null
+     */
+    public static function processDescriptionImages(?string $html, string $folder = 'uploads/description'): ?string
+    {
+        if (empty($html) || stripos($html, 'data:image/') === false) {
+            return $html;
+        }
+
+        $folder = trim($folder, '/');
+        $directory = public_path($folder);
+
+        return preg_replace_callback(
+            '/<img\b([^>]*?)src\s*=\s*(["\'])(data:image\/([a-zA-Z0-9.+-]+);base64,([^"\']+))\2([^>]*)>/i',
+            function ($matches) use ($folder, $directory) {
+                $beforeSrc  = $matches[1];
+                $quote      = $matches[2];
+                $mimeSub    = strtolower($matches[4]);
+                $base64Data = $matches[5];
+                $afterSrc   = $matches[6];
+
+                $binary = base64_decode(str_replace(' ', '+', $base64Data), true);
+                if ($binary === false || $binary === '') {
+                    return $matches[0];
+                }
+
+                if (!File::isDirectory($directory)) {
+                    File::makeDirectory($directory, 0777, true, true);
+                }
+
+                $baseName = 'desc_' . uniqid();
+                $written  = false;
+                $fileName = null;
+
+                if (function_exists('imagewebp') && function_exists('imagecreatefromstring')) {
+                    $img = @imagecreatefromstring($binary);
+                    if ($img) {
+                        if (function_exists('imagepalettetotruecolor')) {
+                            @imagepalettetotruecolor($img);
+                        }
+                        @imagealphablending($img, true);
+                        @imagesavealpha($img, true);
+
+                        $fileName = $baseName . '.webp';
+                        $destPath = $directory . '/' . $fileName;
+                        $written  = @imagewebp($img, $destPath, 90);
+                        imagedestroy($img);
+                    }
+                }
+
+                if (!$written) {
+                    $extMap = [
+                        'jpeg'    => 'jpg',
+                        'jpg'     => 'jpg',
+                        'png'     => 'png',
+                        'gif'     => 'gif',
+                        'webp'    => 'webp',
+                        'svg+xml' => 'svg',
+                    ];
+                    $ext      = $extMap[$mimeSub] ?? 'png';
+                    $fileName = $baseName . '.' . $ext;
+                    $destPath = $directory . '/' . $fileName;
+                    $written  = @file_put_contents($destPath, $binary) !== false;
+                }
+
+                if (!$written || !file_exists($directory . '/' . $fileName)) {
+                    return $matches[0];
+                }
+
+                @chmod($directory . '/' . $fileName, 0644);
+                $publicUrl = '/' . $folder . '/' . $fileName;
+
+                return '<img' . $beforeSrc . 'src=' . $quote . $publicUrl . $quote . $afterSrc . '>';
+            },
+            $html
+        );
     }
 }

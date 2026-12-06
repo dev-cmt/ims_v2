@@ -220,6 +220,7 @@ Route::group(['middleware' => 'auth'], function () {
     Route::post('/product/{id}/free-shipping', [Admin\ProductController::class, 'toggleFreeShipping'])->name('product.free_shipping.toggle');
     Route::post('/product/ajax-get-attributes', [Admin\ProductController::class, 'ajaxGetAttributes'])->name('admin.product.ajax.get.attributes');
     Route::post('/product/ajax-get-combined-attributes', [Admin\ProductController::class, 'ajaxGetCombinedAttributes'])->name('admin.product.ajax.get.combined.attributes');
+    Route::post('/product/upload-description-image', [Admin\ProductController::class, 'uploadDescriptionImage'])->name('admin.product.upload_description_image');
     Route::get('/product/sync', [Admin\ProductController::class, 'sync'])->name('product.sync');
     Route::post('/admin-product/sku_check', [Admin\ProductController::class, 'skuCheck'])->name('admin.product.sku_check');
     Route::get('/label-print-index', [Admin\ProductController::class, 'labelPrintIndex'])->name('admin.product.label.print.index');

@@ -146,9 +146,10 @@ class ProductController extends Controller
         }
 
         $storeIds = $request->input('store_ids');
-        $url      = ImageHelper::uploadImage($request->file('image'), 'uploads', null, null, null, true, $storeIds);
-        $hoverUrl = ImageHelper::uploadImage($request->file('hover_image'), 'uploads', null, null, null, true, $storeIds);
-        $gallery  = ImageHelper::uploadGallery($request->file('image_gallery'), 'uploads', $storeIds);
+        $url          = ImageHelper::uploadImage($request->file('image'), 'uploads', null, 800, 800, true, $storeIds);
+        $thumbnailUrl = ImageHelper::uploadImage($request->file('image'), 'uploads', null, 400, 400, true, $storeIds);
+        $hoverUrl     = ImageHelper::uploadImage($request->file('hover_image'), 'uploads', null, 800, 800, true, $storeIds);
+        $gallery      = ImageHelper::uploadGallery($request->file('image_gallery'), 'uploads', $storeIds, 800, 800);
 
         // Handle choice attributes
         $choice_options = [];
@@ -183,7 +184,9 @@ class ProductController extends Controller
         // Insert product
         $input = array_merge($request->all(), [
             'slug'             => $slug,
+            'description'      => ImageHelper::processDescriptionImages($request->input('description'), 'uploads/description'),
             'image'            => $url,
+            'thumbnail'        => $thumbnailUrl,
             'hover_image'      => $hoverUrl,
             'image_gallery'    => !empty($gallery) ? $gallery : null,
             'choice_attributes'=> json_encode($choice_options, JSON_UNESCAPED_UNICODE),
@@ -274,15 +277,22 @@ class ProductController extends Controller
         // ------------------------
         // 2️⃣ Handle image upload
         // ------------------------
-        $url = $request->old_image;
+        $url          = $request->old_image;
+        $thumbnailUrl = $product->thumbnail;
         if ($request->boolean('remove_image')) {
             ImageHelper::deleteImage($url);
+            ImageHelper::deleteImage($thumbnailUrl);
             $url = null;
+            $thumbnailUrl = null;
         }
         if ($request->hasFile('image')) {
-            $url = ImageHelper::uploadImage($request->file('image'), 'uploads', $url, null, null, true, $storeIds);
+            $url          = ImageHelper::uploadImage($request->file('image'), 'uploads', $url, 800, 800, true, $storeIds);
+            $thumbnailUrl = ImageHelper::uploadImage($request->file('image'), 'uploads', $thumbnailUrl, 400, 400, true, $storeIds);
         } elseif ($url && $storeIds) {
             ImageHelper::sendImageToStoreWebsites($url, $storeIds);
+            if ($thumbnailUrl) {
+                ImageHelper::sendImageToStoreWebsites($thumbnailUrl, $storeIds);
+            }
         }
 
         $hoverUrl = $request->old_hover_image;
@@ -291,7 +301,7 @@ class ProductController extends Controller
             $hoverUrl = null;
         }
         if ($request->hasFile('hover_image')) {
-            $hoverUrl = ImageHelper::uploadImage($request->file('hover_image'), 'uploads', $hoverUrl, null, null, true, $storeIds);
+            $hoverUrl = ImageHelper::uploadImage($request->file('hover_image'), 'uploads', $hoverUrl, 800, 800, true, $storeIds);
         } elseif ($hoverUrl && $storeIds) {
             ImageHelper::sendImageToStoreWebsites($hoverUrl, $storeIds);
         }
@@ -307,7 +317,7 @@ class ProductController extends Controller
             $existingGallery = [];
         }
 
-        $newGallery = ImageHelper::uploadGallery($request->file('image_gallery'), 'uploads', $storeIds);
+        $newGallery = ImageHelper::uploadGallery($request->file('image_gallery'), 'uploads', $storeIds, 800, 800);
         $finalGallery = array_values(array_merge($existingGallery, $newGallery));
 
         $removedImages = array_diff($this->normalizeImageList($product->image_gallery), $finalGallery);
@@ -355,7 +365,9 @@ class ProductController extends Controller
         // ------------------------
         $input = array_merge($request->all(), [
             'slug'             => $slug,
+            'description'      => ImageHelper::processDescriptionImages($request->input('description'), 'uploads/description'),
             'image'            => $url,
+            'thumbnail'        => $thumbnailUrl,
             'hover_image'      => $hoverUrl,
             'image_gallery'    => !empty($finalGallery) ? $finalGallery : null,
             'choice_attributes'=> json_encode($choice_options, JSON_UNESCAPED_UNICODE),
@@ -627,6 +639,7 @@ class ProductController extends Controller
         } else {
             $product = Product::with(['get_product_attributes', 'attributeImages'])->findOrFail($id);
             ImageHelper::deleteImage($product->image);
+            ImageHelper::deleteImage($product->thumbnail);
             ImageHelper::deleteImage($product->hover_image);
             ImageHelper::deleteImage($this->normalizeImageList($product->image_gallery));
             if ($product->attributeImages) {
@@ -684,6 +697,23 @@ class ProductController extends Controller
         $data['number_of_labels'] = $request->number_of_labels;
 
         return view('backEnd.product.label_print.print', compact('data', 'sku'))->render();
+    }
+
+    public function uploadDescriptionImage(Request $request)
+    {
+        $request->validate([
+            'image' => 'required|image|mimes:jpg,jpeg,png,gif,webp|max:5120',
+        ]);
+
+        $path = ImageHelper::uploadImage($request->file('image'), 'uploads/description', null, null, null, true);
+
+        if (!$path) {
+            return response()->json(['error' => 'Image upload failed.'], 422);
+        }
+
+        return response()->json([
+            'url' => '/' . ltrim($path, '/'),
+        ]);
     }
 
     private function normalizeImageList($images): array

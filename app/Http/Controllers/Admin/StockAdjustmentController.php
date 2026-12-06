@@ -30,8 +30,8 @@ class StockAdjustmentController extends Controller
      */
     public function create()
     {
-        $products = Product::whereNull('parent_id')
-            ->where('status', 1)
+        $products = Product::where('status', 1)
+            // ->whereNull('parent_id')
             ->where(function ($query) {
                 $query->whereHas('purchaseItems')
                     ->orWhereHas('children.purchaseItems');

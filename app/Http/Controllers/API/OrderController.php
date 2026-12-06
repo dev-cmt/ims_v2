@@ -5,9 +5,11 @@ namespace App\Http\Controllers\API;
 use App\Http\Controllers\Controller;
 use App\Models\AbandonedCart;
 use App\Models\Customer;
+use App\Models\Product;
 use App\Models\Sale;
 use App\Models\SaleItem;
 use App\Models\ReviewRating;
+use App\Models\ProductAttribute;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -118,25 +120,55 @@ class OrderController extends Controller
 
         // 3. Insert Sale Items
         foreach ($products as $item) {
-            $attr = (array) ($item['attributes'] ?? []);
-            // Extract variant values or list items directly
-            $rawAttrs = $attr['variant_value'] ?? (array_is_list($attr) ? $attr : []);
-            $rawAttrs = is_array($rawAttrs) ? $rawAttrs : explode(',', (string) $rawAttrs);
+            $attr      = (array) ($item['attributes'] ?? []);
+            $productId = $item['product_id'] ?? $item['id'] ?? null;
+            $sku       = $item['sku'] ?? ($attr['sku'] ?? null);
+            $variant   = null;
 
-            // Clean and filter attribute IDs
-            $attributeIds = array_values(array_filter(
-                array_map(fn($id) => trim((string) $id), $rawAttrs),
-                fn($id) => $id !== ''
-            ));
+            // Extract numeric attribute IDs or fallback to ProductAttribute by SKU
+            $raw = $attr['variant_value'] ?? (is_array($attr) ? $attr : null);
+            $attributeIds = $raw ? array_values(array_filter(is_array($raw) ? $raw : explode(',', (string) $raw), 'is_numeric')) : [];
+
+            if ($attributeIds && $productId) {
+                sort($attributeIds);
+                $attributes = json_encode(array_map('strval', $attributeIds), JSON_UNESCAPED_SLASHES);
+                $variant = ProductAttribute::where('product_id', $productId)
+                    ->whereRaw('BINARY attribute_item_ids = ?', [$attributes])
+                    ->first();
+            }
+
+            if (!$variant && $sku) {
+                $variant = ProductAttribute::where(function ($q) use ($sku) {
+                        $q->where('variant_sku', $sku)->orWhere('variant_code', $sku);
+                    })
+                    ->when($productId, function ($q) use ($productId) {
+                        return $q->where('product_id', $productId);
+                    })
+                    ->first() ?: ProductAttribute::where('variant_sku', $sku)->orWhere('variant_code', $sku)->first();
+
+                if ($variant) {
+                    $productId = $productId ?: $variant->product_id;
+                    $attributeIds = array_values(array_filter(
+                        is_array($variant->attribute_item_ids)
+                            ? $variant->attribute_item_ids
+                            : (json_decode($variant->attribute_item_ids ?? '[]', true) ?? []),
+                        'is_numeric'
+                    ));
+                }
+            }
+
+            $itemCode = $variant ? ($variant->variant_code ?: $variant->variant_sku)
+                    : (($product = Product::find($productId)) ? ($product->product_code ?: $sku) : ($item['item_code'] ?? $sku));
 
             SaleItem::create([
                 'sale_id'        => $sale->id,
-                'product_id'     => $item['product_id'] ?? $item['id'] ?? null,
-                'sku'            => $item['sku'] ?? ($attr['sku'] ?? null),
+                'product_id'     => $productId,
+                'sku'            => $sku,
+                'item_code'      => $itemCode,
                 'quantity'       => $item['qty'] ?? $item['quantity'] ?? 1,
                 'unit_price'     => $item['price'] ?? 0,
                 'purchase_price' => ($item['price'] ?? 0) * 0.75,
-                'attributes'     => !empty($attributeIds) ? json_encode($attributeIds) : null,
+                'attributes'     => !empty($attributeIds) ? json_encode(array_values(array_map('strval', $attributeIds))) : null,
             ]);
         }
 

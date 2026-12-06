@@ -309,7 +309,29 @@
         $(document).ready(function() {
             // Summernote & Select2
             $('.summernote').summernote({
-                height: 300
+                height: 300,
+                callbacks: {
+                    onImageUpload: function(files) {
+                        const $editor = $(this);
+                        for (let i = 0; i < files.length; i++) {
+                            let formData = new FormData();
+                            formData.append('image', files[i]);
+                            formData.append('_token', '{{ csrf_token() }}');
+                            $.ajax({
+                                url: '{{ route("admin.product.upload_description_image") }}',
+                                type: 'POST',
+                                data: formData,
+                                processData: false,
+                                contentType: false,
+                                success: function(res) {
+                                    if (res && res.url) {
+                                        $editor.summernote('insertImage', res.url);
+                                    }
+                                }
+                            });
+                        }
+                    }
+                }
             });
             $('.select2').select2();
 

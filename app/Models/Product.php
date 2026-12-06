@@ -21,6 +21,7 @@ class Product extends Model
         'product_code',
         'description',
         'image',
+        'thumbnail',
         'hover_image',
         'image_gallery',
         'choice_attributes',

@@ -61,9 +61,10 @@ class ProductComboController extends Controller
 
                 $storeIds = $request->input('store_ids');
                 // Handle image uploads
-                $url      = ImageHelper::uploadImage($request->file('image'), 'uploads', null, null, null, true, $storeIds);
-                $hoverUrl = ImageHelper::uploadImage($request->file('hover_image'), 'uploads', null, null, null, true, $storeIds);
-                $gallery  = ImageHelper::uploadGallery($request->file('image_gallery'), 'uploads', $storeIds);
+                $url          = ImageHelper::uploadImage($request->file('image'), 'uploads', null, 800, 800, true, $storeIds);
+                $thumbnailUrl = ImageHelper::uploadImage($request->file('image'), 'uploads', null, 400, 400, true, $storeIds);
+                $hoverUrl     = ImageHelper::uploadImage($request->file('hover_image'), 'uploads', null, 800, 800, true, $storeIds);
+                $gallery      = ImageHelper::uploadGallery($request->file('image_gallery'), 'uploads', $storeIds, 800, 800);
 
                 // Generate slug
                 $slug = Str::slug($request->name);
@@ -83,7 +84,7 @@ class ProductComboController extends Controller
                     'name'             => $request->name,
                     'sku'              => $request->sku,
                     'slug'             => $slug,
-                    'description'      => $request->description,
+                    'description'      => ImageHelper::processDescriptionImages($request->description, 'uploads/description'),
                     'category_ids'     => !empty($categoryIds) ? array_values(array_map('strval', $categoryIds)) : null,
                     'store_ids'        => !empty($storeIds) ? array_values(array_map('intval', (array)$storeIds)) : null,
                     'related_products' => !empty($relatedProductIds) ? $relatedProductIds : null,
@@ -94,6 +95,7 @@ class ProductComboController extends Controller
                     'sale_price'       => $request->sale_price ?? 0,
                     'status'           => $request->status ?? 0,
                     'image'            => $url,
+                    'thumbnail'        => $thumbnailUrl,
                     'hover_image'      => $hoverUrl,
                     'image_gallery'    => !empty($gallery) ? $gallery : null,
                     'combo_products'   => json_encode($request->combo_products ?? []),
@@ -159,16 +161,23 @@ class ProductComboController extends Controller
 
                 $storeIds = $request->input('store_ids');
 
-                // Feature image
-                $url = $request->old_image ?? $product->image;
+                // Feature image & Thumbnail
+                $url          = $request->old_image ?? $product->image;
+                $thumbnailUrl = $product->thumbnail;
                 if ($request->boolean('remove_image')) {
                     ImageHelper::deleteImage($url);
+                    ImageHelper::deleteImage($thumbnailUrl);
                     $url = null;
+                    $thumbnailUrl = null;
                 }
                 if ($request->hasFile('image')) {
-                    $url = ImageHelper::uploadImage($request->file('image'), 'uploads', $url, null, null, true, $storeIds);
+                    $url          = ImageHelper::uploadImage($request->file('image'), 'uploads', $url, 800, 800, true, $storeIds);
+                    $thumbnailUrl = ImageHelper::uploadImage($request->file('image'), 'uploads', $thumbnailUrl, 400, 400, true, $storeIds);
                 } elseif ($url && $storeIds) {
                     ImageHelper::sendImageToStoreWebsites($url, $storeIds);
+                    if ($thumbnailUrl) {
+                        ImageHelper::sendImageToStoreWebsites($thumbnailUrl, $storeIds);
+                    }
                 }
 
                 // Hover image
@@ -178,7 +187,7 @@ class ProductComboController extends Controller
                     $hoverUrl = null;
                 }
                 if ($request->hasFile('hover_image')) {
-                    $hoverUrl = ImageHelper::uploadImage($request->file('hover_image'), 'uploads', $hoverUrl, null, null, true, $storeIds);
+                    $hoverUrl = ImageHelper::uploadImage($request->file('hover_image'), 'uploads', $hoverUrl, 800, 800, true, $storeIds);
                 } elseif ($hoverUrl && $storeIds) {
                     ImageHelper::sendImageToStoreWebsites($hoverUrl, $storeIds);
                 }
@@ -192,7 +201,7 @@ class ProductComboController extends Controller
                     $existingGallery = [];
                 }
 
-                $newGallery = ImageHelper::uploadGallery($request->file('image_gallery'), 'uploads', $storeIds);
+                $newGallery = ImageHelper::uploadGallery($request->file('image_gallery'), 'uploads', $storeIds, 800, 800);
                 $finalGallery = array_values(array_merge($existingGallery, $newGallery));
 
                 $normalizeImageList = function($images) {
@@ -226,7 +235,7 @@ class ProductComboController extends Controller
                 // Update main product fields
                 $product->name             = $request->name;
                 $product->sku              = $request->sku;
-                $product->description      = $request->description;
+                $product->description      = ImageHelper::processDescriptionImages($request->description, 'uploads/description');
                 $product->category_ids     = !empty($categoryIds) ? array_values(array_map('strval', $categoryIds)) : null;
                 $product->store_ids        = !empty($storeIds) ? array_values(array_map('intval', (array)$storeIds)) : null;
                 $product->related_products = !empty($relatedProductIds) ? $relatedProductIds : null;
@@ -237,6 +246,7 @@ class ProductComboController extends Controller
                 $product->sale_price       = $request->sale_price ?? 0;
                 $product->status           = $request->status ?? 0;
                 $product->image            = $url;
+                $product->thumbnail        = $thumbnailUrl;
                 $product->hover_image      = $hoverUrl;
                 $product->image_gallery    = !empty($finalGallery) ? $finalGallery : null;
                 $product->combo_products   = json_encode($request->combo_products ?? []);
@@ -277,6 +287,7 @@ class ProductComboController extends Controller
     {
         $product = Product::findOrFail($id);
         ImageHelper::deleteImage($product->image);
+        ImageHelper::deleteImage($product->thumbnail);
 
         // Delete combo entries
         ProductCombo::where('product_id', $product->id)->delete();
