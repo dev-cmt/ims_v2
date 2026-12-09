@@ -145,13 +145,29 @@
                         </div>
                     </div>
 
-                    {{-- Card: Attributes / Variants --}}
+                    {{-- Card: Attributes / Variants & Packages --}}
                     <div class="card custom-card section-card" id="product-attributes">
-                        <div class="card-header"><i class="ri-list-settings-line me-2"></i>Attributes</div>
+                        <div class="card-header d-flex align-items-center justify-content-between flex-wrap gap-2">
+                            <div class="d-flex align-items-center gap-2">
+                                <span><i class="ri-list-settings-line me-2"></i>Attributes / Packages</span>
+                                <span class="badge bg-secondary" id="mode-badge-label">Single / Optional</span>
+                            </div>
+                            <div class="d-flex align-items-center gap-2">
+                                <small class="text-warning d-none" id="variant-package-lock-note">
+                                    <i class="ri-lock-line"></i> Uncheck variants to switch to Package
+                                </small>
+                                <div class="form-check form-switch mb-0">
+                                    <input class="form-check-input" type="checkbox" name="has_package" id="enable_package" value="1"
+                                           {{ old('has_package') ? 'checked' : '' }}>
+                                    <label class="form-check-label fw-semibold" for="enable_package">Switch Package</label>
+                                </div>
+                            </div>
+                        </div>
                         <div class="card-body">
-                            <input type="hidden" name="v_price" id="v_price">
-                            <input type="hidden" name="v_prod_name" id="v_prod_name">
-                            <input type="hidden" name="m_sku" id="m_sku">
+                            <div id="attributes-section-body">
+                                <input type="hidden" name="v_price" id="v_price">
+                                <input type="hidden" name="v_prod_name" id="v_prod_name">
+                                <input type="hidden" name="m_sku" id="m_sku">
 
                             {{-- Attributes Grid --}}
                             <div class="row g-3" id="attributes-grid">
@@ -196,8 +212,11 @@
                             {{-- Attribute Images Section (e.g. Color Images) --}}
                             <div id="attribute-images-container" class="mt-3"></div>
 
-                            {{-- Combinations Table Section --}}
-                            <div id="attribute-table-put" class="mt-3"></div>
+                                {{-- Combinations Table Section --}}
+                                <div id="attribute-table-put" class="mt-3"></div>
+                            </div>
+
+                            @include('backEnd.product.partials.packages', ['isPackageActive' => (bool) old('has_package')])
                         </div>
                     </div>
 
@@ -716,4 +735,5 @@
         });
 
     </script>
+    @include('backEnd.product.partials.package_scripts')
 @endsection

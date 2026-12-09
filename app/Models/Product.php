@@ -29,6 +29,7 @@ class Product extends Model
         'weight',
         'tax',
         'has_variant',
+        'has_package',
         'product_cost',
         'regular_price',
         'sale_price',
@@ -44,7 +45,8 @@ class Product extends Model
         'position',
         'free_shipping',
         'related_products',
-        'status'
+        'status',
+        'is_attempt'
     ];
 
     protected $casts = [
@@ -66,6 +68,12 @@ class Product extends Model
                 $product->product_code = $code;
             }
         });
+
+        static::saving(function (Product $product) {
+            if (!empty($product->has_variant) && !empty($product->has_package)) {
+                throw new \InvalidArgumentException('A product cannot have both has_variant and has_package active at the same time.');
+            }
+        });
     }
 
     public function getItemCodeAttribute()
@@ -76,6 +84,10 @@ class Product extends Model
     /*-----------------------------------
      | Relationships & Accessors
      *----------------------------------*/
+    public function get_package()
+    {
+        return $this->hasMany(ProductPackage::class, 'product_id', 'id');
+    }
     public function get_combo_products()
     {
         return $this->hasMany(ProductCombo::class, 'combo_product_id', 'id');

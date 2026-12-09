@@ -8,6 +8,7 @@ use App\Models\SaleItem;
 use App\Models\PurchaseItem;
 use App\Models\ProductAttribute;
 use App\Models\ProductAttributeImage;
+use App\Models\ProductPackage;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use App\Models\Attribute;
@@ -30,6 +31,7 @@ class ProductController extends Controller
     {
         $query = Product::with([
                 'get_product_attributes',
+                'get_package',
                 'get_category',
                 'children.get_product_attributes',
                 'children.get_category',
@@ -40,13 +42,15 @@ class ProductController extends Controller
             ->whereNull('parent_id')  // Only top-level / parent products
             ->orderBy('id', 'desc');
 
-        // Filter by product type: 0=Single, 1=Variant (has_variant), 2=Group (has children)
+        // Filter by product type: 0=Single, 1=Variant (has_variant), 2=Group (has children), 3=Package (has_package)
         if ($request->product_type === '0') {
-            $query->where('has_variant', 0)->whereDoesntHave('children'); // Single
+            $query->where('has_variant', 0)->where('has_package', 0)->whereDoesntHave('children'); // Single
         } elseif ($request->product_type === '1') {
             $query->where('has_variant', 1); // Variant (with attributes)
         } elseif ($request->product_type === '2') {
             $query->whereHas('children'); // Group (has child products)
+        } elseif ($request->product_type === '3') {
+            $query->where('has_package', 1); // Package
         }
 
         // Filter by store: match parent store_ids OR any child store_ids
@@ -137,6 +141,17 @@ class ProductController extends Controller
 
     public function store(Request $request)
     {
+        $hasPackage = $request->boolean('has_package');
+        $hasVariantInput = $request->has('attribute') || !empty($request->input('attribute_item_ids'));
+        if ($hasPackage && $hasVariantInput) {
+            return back()->withInput()->with('error', 'Variant and Package cannot be active at the same time.');
+        }
+
+        $validPackages = $this->filterValidPackages($request->input('packages', []));
+        if ($hasPackage && empty($validPackages)) {
+            return back()->withInput()->with('error', 'Please add at least one package when Package mode is active.');
+        }
+
         // Generate slug
         $slug = Str::slug($request->name);
         $duplicates = Product::where('name', 'like', $request->name . '%')->whereNull('combo_products')->count();
@@ -189,8 +204,9 @@ class ProductController extends Controller
             'thumbnail'        => $thumbnailUrl,
             'hover_image'      => $hoverUrl,
             'image_gallery'    => !empty($gallery) ? $gallery : null,
-            'choice_attributes'=> json_encode($choice_options, JSON_UNESCAPED_UNICODE),
-            'has_variant'      => $request->has('attribute') ? 1 : 0,
+            'choice_attributes'=> $hasPackage ? json_encode([]) : json_encode($choice_options, JSON_UNESCAPED_UNICODE),
+            'has_variant'      => (!$hasPackage && $request->has('attribute')) ? 1 : 0,
+            'has_package'      => $hasPackage ? 1 : 0,
             'expire_date'      => $request->filled('expire_date') ? Carbon::parse($request['expire_date'])->format('Y-m-d') : null,
             'parent_id'        => $request->parent_id == false ? null : $request->parent_id,
             'store_ids'        => !empty($storeIds) ? array_values($storeIds) : null,
@@ -204,34 +220,38 @@ class ProductController extends Controller
 
         $prod = Product::create($input);
 
-        // Insert product attributes (variants)
-        if ($request->attribute_item_ids) {
-            foreach ($request->attribute_item_ids as $key => $item) {
-                ProductAttribute::create([
-                    'product_id'              => $prod->id,
-                    'attribute_item_ids'      => $item,
-                    'variant_sku'             => $request->variant_sku[$key],
-                    'variant_price'           => $request->variant_price[$key],
-                    'variant_wholesale_price' => $request->variant_wholesale_price[$key] ?? null,
-                ]);
+        if ($hasPackage) {
+            $this->syncProductPackages($prod, $validPackages);
+        } else {
+            // Insert product attributes (variants)
+            if ($request->attribute_item_ids) {
+                foreach ($request->attribute_item_ids as $key => $item) {
+                    ProductAttribute::create([
+                        'product_id'              => $prod->id,
+                        'attribute_item_ids'      => $item,
+                        'variant_sku'             => $request->variant_sku[$key],
+                        'variant_price'           => $request->variant_price[$key],
+                        'variant_wholesale_price' => $request->variant_wholesale_price[$key] ?? null,
+                    ]);
+                }
             }
-        }
 
-        // Save Attribute Images (e.g. Color Images)
-        $attributeImageFiles = $request->file('attribute_images');
-        if (!empty($attributeImageFiles) && is_array($attributeImageFiles)) {
-            foreach ($attributeImageFiles as $attrId => $items) {
-                if (!is_array($items)) continue;
-                foreach ($items as $itemId => $file) {
-                    if ($file && $file instanceof \Illuminate\Http\UploadedFile && $file->isValid()) {
-                        $imgUrl = ImageHelper::uploadImage($file, 'uploads', null, null, null, true, $storeIds);
-                        if ($imgUrl) {
-                            ProductAttributeImage::create([
-                                'product_id'        => $prod->id,
-                                'attribute_id'      => $attrId,
-                                'attribute_item_id' => $itemId,
-                                'image'             => $imgUrl,
-                            ]);
+            // Save Attribute Images (e.g. Color Images)
+            $attributeImageFiles = $request->file('attribute_images');
+            if (!empty($attributeImageFiles) && is_array($attributeImageFiles)) {
+                foreach ($attributeImageFiles as $attrId => $items) {
+                    if (!is_array($items)) continue;
+                    foreach ($items as $itemId => $file) {
+                        if ($file && $file instanceof \Illuminate\Http\UploadedFile && $file->isValid()) {
+                            $imgUrl = ImageHelper::uploadImage($file, 'uploads', null, null, null, true, $storeIds);
+                            if ($imgUrl) {
+                                ProductAttributeImage::create([
+                                    'product_id'        => $prod->id,
+                                    'attribute_id'      => $attrId,
+                                    'attribute_item_id' => $itemId,
+                                    'image'             => $imgUrl,
+                                ]);
+                            }
                         }
                     }
                 }
@@ -249,13 +269,24 @@ class ProductController extends Controller
         $stores     = DB::table('stores')->where('status', 1)->get();
 
         $products = Product::withoutGlobalScopes()->where('parent_id', null)->whereNull('combo_products')->select('id', 'name')->get();
-        $product  = Product::with(['get_product_attributes', 'attributeImages'])->find($id);
+        $product  = Product::with(['get_product_attributes', 'attributeImages', 'get_package'])->find($id);
 
         return view('backEnd.product.edit', compact('units', 'categories', 'attributes', 'product', 'products', 'stores'));
     }
 
     public function update(Request $request, $id)
     {
+        $hasPackage = $request->boolean('has_package');
+        $hasVariantInput = $request->has('attribute') || !empty($request->input('attribute_item_ids'));
+        if ($hasPackage && $hasVariantInput) {
+            return back()->withInput()->with('error', 'Variant and Package cannot be active at the same time.');
+        }
+
+        $validPackages = $this->filterValidPackages($request->input('packages', []));
+        if ($hasPackage && empty($validPackages)) {
+            return back()->withInput()->with('error', 'Please add at least one package when Package mode is active.');
+        }
+
         $product = Product::findOrFail($id);
         $storeIds = $request->input('store_ids');
 
@@ -370,12 +401,13 @@ class ProductController extends Controller
             'thumbnail'        => $thumbnailUrl,
             'hover_image'      => $hoverUrl,
             'image_gallery'    => !empty($finalGallery) ? $finalGallery : null,
-            'choice_attributes'=> json_encode($choice_options, JSON_UNESCAPED_UNICODE),
+            'choice_attributes'=> $hasPackage ? json_encode([]) : json_encode($choice_options, JSON_UNESCAPED_UNICODE),
             'expire_date'      => $request->filled('expire_date')
                 ? Carbon::parse($request->expire_date)->format('Y-m-d')
                 : null,
             'parent_id'  => $request->parent_id == false ? null : $request->parent_id,
-            'has_variant'=> $request->has('attribute') ? 1 : 0,
+            'has_variant'=> (!$hasPackage && $request->has('attribute')) ? 1 : 0,
+            'has_package'=> $hasPackage ? 1 : 0,
             'store_ids'  => !empty($storeIds) ? array_values($storeIds) : null,
             'category_ids'     => !empty($categoryIds) ? array_values($categoryIds) : null,
             'related_products' => !empty($relatedProductIds) ? $relatedProductIds : null,
@@ -387,106 +419,121 @@ class ProductController extends Controller
 
         $product->update($input);
 
-        // ------------------------
-        // 6️⃣ Update variants
-        // ------------------------
-        $savedVariantIds = [];
-        $variantIds = $request->input('variant_id', []);
-        $itemIds = $request->input('attribute_item_ids', []);
-        $skus = $request->input('variant_sku', []);
-        $codes = $request->input('variant_code', []);
-        $prices = $request->input('variant_price', []);
-        $wholesalePrices = $request->input('variant_wholesale_price', []);
-
-        foreach ($itemIds as $i => $itemId) {
-            $variant = ProductAttribute::where('product_id', $id)
-                ->find($variantIds[$i] ?? null);
-
-            $data = [
-                'attribute_item_ids' => $itemId,
-                'variant_sku' => $skus[$i] ?? null,
-                'variant_price' => $prices[$i] ?? 0,
-                'variant_wholesale_price' => $wholesalePrices[$i] ?? null,
-            ];
-            if (!empty(trim((string) ($codes[$i] ?? '')))) {
-                $data['variant_code'] = trim($codes[$i]);
-            }
-
-            $variant = $variant ?: new ProductAttribute(['product_id' => $id]);
-            $variant->fill($data)->save();
-            $savedVariantIds[] = $variant->id;
-        }
-
-        $variants = ProductAttribute::where('product_id', $id);
-        if ($savedVariantIds) {
-            $variants->whereNotIn('id', $savedVariantIds);
-        }
-        $variants->delete();
-
-        // ------------------------
-        // 7️⃣ Update Attribute Images (ProductAttributeImage)
-        // ------------------------
-        $assignedItemIds = [];
-        if ($request->has('attribute')) {
-            foreach ($request->attribute as $attrId => $itemIds) {
-                foreach ((array) $itemIds as $itemId) {
-                    $assignedItemIds[] = (int) $itemId;
-                }
-            }
-        }
-
-        // Delete images for items that are no longer assigned
-        $existingAttrImages = ProductAttributeImage::where('product_id', $id)->get();
-        foreach ($existingAttrImages as $existingImg) {
-            if (!in_array((int)$existingImg->attribute_item_id, $assignedItemIds, true)) {
+        if ($hasPackage) {
+            // Package mode is active: remove any variants/attribute images and sync packages
+            ProductAttribute::where('product_id', $id)->delete();
+            $existingAttrImages = ProductAttributeImage::where('product_id', $id)->get();
+            foreach ($existingAttrImages as $existingImg) {
                 ImageHelper::deleteImage($existingImg->image);
                 $existingImg->delete();
             }
-        }
 
-        // Handle user-requested image removals
-        if ($request->has('remove_attr_image')) {
-            foreach ($request->remove_attr_image as $attrId => $items) {
-                foreach ($items as $itemId => $val) {
-                    if ($val) {
-                        $rec = ProductAttributeImage::where('product_id', $id)
-                            ->where('attribute_id', $attrId)
-                            ->where('attribute_item_id', $itemId)
-                            ->first();
-                        if ($rec) {
-                            ImageHelper::deleteImage($rec->image);
-                            $rec->delete();
+            $this->syncProductPackages($product, $validPackages);
+        } else {
+            // Variant or single mode: remove any packages
+            ProductPackage::where('product_id', $id)->delete();
+
+            // ------------------------
+            // 6️⃣ Update variants
+            // ------------------------
+            $savedVariantIds = [];
+            $variantIds = $request->input('variant_id', []);
+            $itemIds = $request->input('attribute_item_ids', []);
+            $skus = $request->input('variant_sku', []);
+            $codes = $request->input('variant_code', []);
+            $prices = $request->input('variant_price', []);
+            $wholesalePrices = $request->input('variant_wholesale_price', []);
+
+            foreach ($itemIds as $i => $itemId) {
+                $variant = ProductAttribute::where('product_id', $id)
+                    ->find($variantIds[$i] ?? null);
+
+                $data = [
+                    'attribute_item_ids' => $itemId,
+                    'variant_sku' => $skus[$i] ?? null,
+                    'variant_price' => $prices[$i] ?? 0,
+                    'variant_wholesale_price' => $wholesalePrices[$i] ?? null,
+                ];
+                if (!empty(trim((string) ($codes[$i] ?? '')))) {
+                    $data['variant_code'] = trim($codes[$i]);
+                }
+
+                $variant = $variant ?: new ProductAttribute(['product_id' => $id]);
+                $variant->fill($data)->save();
+                $savedVariantIds[] = $variant->id;
+            }
+
+            $variants = ProductAttribute::where('product_id', $id);
+            if ($savedVariantIds) {
+                $variants->whereNotIn('id', $savedVariantIds);
+            }
+            $variants->delete();
+
+            // ------------------------
+            // 7️⃣ Update Attribute Images (ProductAttributeImage)
+            // ------------------------
+            $assignedItemIds = [];
+            if ($request->has('attribute')) {
+                foreach ($request->attribute as $attrId => $itemIds) {
+                    foreach ((array) $itemIds as $itemId) {
+                        $assignedItemIds[] = (int) $itemId;
+                    }
+                }
+            }
+
+            // Delete images for items that are no longer assigned
+            $existingAttrImages = ProductAttributeImage::where('product_id', $id)->get();
+            foreach ($existingAttrImages as $existingImg) {
+                if (!in_array((int)$existingImg->attribute_item_id, $assignedItemIds, true)) {
+                    ImageHelper::deleteImage($existingImg->image);
+                    $existingImg->delete();
+                }
+            }
+
+            // Handle user-requested image removals
+            if ($request->has('remove_attr_image')) {
+                foreach ($request->remove_attr_image as $attrId => $items) {
+                    foreach ($items as $itemId => $val) {
+                        if ($val) {
+                            $rec = ProductAttributeImage::where('product_id', $id)
+                                ->where('attribute_id', $attrId)
+                                ->where('attribute_item_id', $itemId)
+                                ->first();
+                            if ($rec) {
+                                ImageHelper::deleteImage($rec->image);
+                                $rec->delete();
+                            }
                         }
                     }
                 }
             }
-        }
 
-        // Upload and save new attribute images
-        $attributeImageFiles = $request->file('attribute_images');
-        if (!empty($attributeImageFiles) && is_array($attributeImageFiles)) {
-            foreach ($attributeImageFiles as $attrId => $items) {
-                if (!is_array($items)) continue;
-                foreach ($items as $itemId => $file) {
-                    if ($file && $file instanceof \Illuminate\Http\UploadedFile && $file->isValid()) {
-                        $rec = ProductAttributeImage::where('product_id', $id)
-                            ->where('attribute_id', $attrId)
-                            ->where('attribute_item_id', $itemId)
-                            ->first();
-                        $existingImgUrl = $rec ? $rec->image : null;
-                        $uploadedUrl = ImageHelper::uploadImage($file, 'uploads', $existingImgUrl, null, null, true, $storeIds);
+            // Upload and save new attribute images
+            $attributeImageFiles = $request->file('attribute_images');
+            if (!empty($attributeImageFiles) && is_array($attributeImageFiles)) {
+                foreach ($attributeImageFiles as $attrId => $items) {
+                    if (!is_array($items)) continue;
+                    foreach ($items as $itemId => $file) {
+                        if ($file && $file instanceof \Illuminate\Http\UploadedFile && $file->isValid()) {
+                            $rec = ProductAttributeImage::where('product_id', $id)
+                                ->where('attribute_id', $attrId)
+                                ->where('attribute_item_id', $itemId)
+                                ->first();
+                            $existingImgUrl = $rec ? $rec->image : null;
+                            $uploadedUrl = ImageHelper::uploadImage($file, 'uploads', $existingImgUrl, null, null, true, $storeIds);
 
-                        if ($uploadedUrl) {
-                            ProductAttributeImage::updateOrCreate(
-                                [
-                                    'product_id'        => $id,
-                                    'attribute_id'      => $attrId,
-                                    'attribute_item_id' => $itemId,
-                                ],
-                                [
-                                    'image' => $uploadedUrl,
-                                ]
-                            );
+                            if ($uploadedUrl) {
+                                ProductAttributeImage::updateOrCreate(
+                                    [
+                                        'product_id'        => $id,
+                                        'attribute_id'      => $attrId,
+                                        'attribute_item_id' => $itemId,
+                                    ],
+                                    [
+                                        'image' => $uploadedUrl,
+                                    ]
+                                );
+                            }
                         }
                     }
                 }
@@ -648,6 +695,7 @@ class ProductController extends Controller
                     $attrImg->delete();
                 }
             }
+            ProductPackage::where('product_id', $id)->delete();
             $product->delete();
 
             return back()->with('success', 'Product Deleted Successfully');
@@ -723,6 +771,50 @@ class ProductController extends Controller
         }
 
         return array_values(array_filter((array) $images));
+    }
+
+    private function filterValidPackages($packages): array
+    {
+        if (!is_array($packages)) {
+            return [];
+        }
+
+        return array_values(array_filter($packages, function ($pkg) {
+            return is_array($pkg) && trim((string) ($pkg['package_name'] ?? '')) !== '';
+        }));
+    }
+
+    private function syncProductPackages(Product $product, array $packages): void
+    {
+        $savedIds = [];
+
+        foreach ($packages as $pkg) {
+            $package = !empty($pkg['id'])
+                ? ProductPackage::where('product_id', $product->id)->find($pkg['id'])
+                : null;
+
+            $data = [
+                'package_name'   => trim((string) ($pkg['package_name'] ?? '')),
+                'discount_text'  => isset($pkg['discount_text']) && trim((string) $pkg['discount_text']) !== ''
+                    ? trim((string) $pkg['discount_text'])
+                    : null,
+                'sale_price'     => (float) ($pkg['sale_price'] ?? 0),
+                'discount_price' => isset($pkg['discount_price']) && $pkg['discount_price'] !== ''
+                    ? (float) $pkg['discount_price']
+                    : null,
+                'pkg_stock_out'  => max(1, (int) ($pkg['pkg_stock_out'] ?? 1)),
+            ];
+
+            $package = $package ?: new ProductPackage(['product_id' => $product->id]);
+            $package->fill($data)->save();
+            $savedIds[] = $package->id;
+        }
+
+        $query = ProductPackage::where('product_id', $product->id);
+        if (!empty($savedIds)) {
+            $query->whereNotIn('id', $savedIds);
+        }
+        $query->delete();
     }
 
     private function deleteUploadedFile(?string $path): void

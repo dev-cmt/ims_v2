@@ -1,6 +1,28 @@
 -- =================================
 -- 10-09-26
 -- =================================
+ALTER TABLE `products`
+ADD COLUMN `has_package` TINYINT(4) NOT NULL DEFAULT 0 AFTER `has_variant`;
+
+CREATE TABLE IF NOT EXISTS `product_packages` (
+  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `product_id` BIGINT UNSIGNED NOT NULL,
+  `package_name` VARCHAR(255) NOT NULL,
+  `discount_text` VARCHAR(255) NULL DEFAULT NULL,
+  `sale_price` DECIMAL(12, 2) NOT NULL DEFAULT '0.00',
+  `discount_price` DECIMAL(12, 2) NULL DEFAULT NULL,
+  `pkg_stock_out` INT NOT NULL DEFAULT 1,
+  `created_at` TIMESTAMP NULL DEFAULT NULL,
+  `updated_at` TIMESTAMP NULL DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  CONSTRAINT `product_packages_product_id_foreign`
+    FOREIGN KEY (`product_id`) REFERENCES `products` (`id`)
+    ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- =================================
+-- 10-09-26
+-- =================================
 CREATE TABLE `media` (
     `id` BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     `name` VARCHAR(255) NOT NULL,

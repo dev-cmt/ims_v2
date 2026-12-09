@@ -46,6 +46,7 @@
                     <option value="0" {{ request('product_type') === '0' ? 'selected' : '' }}>Single</option>
                     <option value="1" {{ request('product_type') === '1' ? 'selected' : '' }}>Variant</option>
                     <option value="2" {{ request('product_type') === '2' ? 'selected' : '' }}>Group</option>
+                    <option value="3" {{ request('product_type') === '3' ? 'selected' : '' }}>Package</option>
                 </select>
 
                 <button type="submit" class="btn btn-sm btn-primary">
@@ -90,6 +91,7 @@
                         @php
                             $hasChildren = ($item->children && $item->children->count() > 0);
                             $isVariant   = (bool) $item->has_variant;
+                            $isPackage   = (bool) $item->has_package;
                             $isGroup     = $hasChildren;
 
                             $typeLabel = 'Single';
@@ -100,6 +102,9 @@
                             } elseif ($isVariant) {
                                 $typeLabel = 'Variant';
                                 $typeBadge = 'bg-primary';
+                            } elseif ($isPackage) {
+                                $typeLabel = 'Package';
+                                $typeBadge = 'bg-success';
                             }
                         @endphp
 
@@ -224,6 +229,8 @@
                                 <span class="badge {{ $typeBadge }}">{{ $typeLabel }}</span>
                                 @if($isGroup)
                                     <small class="d-block text-muted">{{ $item->children->count() }} items</small>
+                                @elseif($isPackage && $item->get_package)
+                                    <small class="d-block text-muted">{{ $item->get_package->count() }} pkgs</small>
                                 @endif
                             </td>
 

@@ -590,7 +590,7 @@ Route::get('/convert-images', function () {
     $updated = 0;
 
     while (true) {
-        $products = Product::orderBy('id')->skip($skip)->take(50)->get();
+        $products = Product::orderBy('id')->where('is_attempt', false)->skip($skip)->take(50)->get();
         if ($products->isEmpty()) break;
 
         foreach ($products as $product) {
@@ -631,6 +631,7 @@ Route::get('/convert-images', function () {
                 $product->update($changes);
                 $updated++;
             }
+            $product->update(['is_attempt' => true]);
             $processed++;
         }
 
