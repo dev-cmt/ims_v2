@@ -10,14 +10,14 @@ class ProductPackage extends Model
         'product_id',
         'package_name',
         'discount_text',
-        'sale_price',
-        'discount_price',
+        'pkg_regular_price',
+        'pkg_sale_price',
         'pkg_stock_out',
     ];
 
     protected $casts = [
-        'sale_price' => 'decimal:2',
-        'discount_price' => 'decimal:2',
+        'pkg_regular_price' => 'decimal:2',
+        'pkg_sale_price' => 'decimal:2',
         'pkg_stock_out' => 'integer',
     ];
 

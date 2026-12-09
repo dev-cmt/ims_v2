@@ -14,8 +14,8 @@ return new class extends Migration
                 $table->foreignId('product_id')->constrained('products')->onDelete('cascade');
                 $table->string('package_name');
                 $table->string('discount_text')->nullable();
-                $table->decimal('sale_price', 12, 2)->default(0);
-                $table->decimal('discount_price', 12, 2)->nullable();
+                $table->decimal('pkg_regular_price', 12, 2)->nullable();
+                $table->decimal('pkg_sale_price', 12, 2)->default(0);
                 $table->integer('pkg_stock_out')->default(1);
                 $table->timestamps();
             });

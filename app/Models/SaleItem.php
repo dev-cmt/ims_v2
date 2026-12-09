@@ -13,6 +13,7 @@ class SaleItem extends Model
     protected $fillable = [
         'sale_id',
         'product_id',
+        'package_id',
         'sku',
         'item_code',
         'quantity',
@@ -42,6 +43,11 @@ class SaleItem extends Model
     public function product()
     {
         return $this->belongsTo(Product::class, 'product_id', 'id');
+    }
+
+    public function package()
+    {
+        return $this->belongsTo(ProductPackage::class, 'package_id', 'id');
     }
 
     public function get_sale()

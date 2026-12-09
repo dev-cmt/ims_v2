@@ -14,6 +14,24 @@
         <strong>{{ \Illuminate\Support\Str::limit($product->name, 45) }}</strong>
         <br><small class="text-muted">SKU: <span class="row-sku">{{ $item['sku'] }}</span></small>
 
+        @if($product->has_package && $product->get_package && $product->get_package->isNotEmpty())
+            <div class="mt-1">
+                <select name="package_choice[{{ $rowId }}]" class="form-select form-select-sm incomplete-package-select" data-product-id="{{ $product->id }}" required>
+                    <option value="">-- Select Package --</option>
+                    @foreach($product->get_package as $pkg)
+                        @php
+                            $pkgPrice = ($pkg->pkg_sale_price > 0) ? (float) $pkg->pkg_sale_price : (float) ($pkg->pkg_regular_price ?? 0);
+                        @endphp
+                        <option value="{{ $pkg->id }}"
+                                data-price="{{ number_format($pkgPrice, 2, '.', '') }}"
+                                {{ (string) ($item['package_id'] ?? '') === (string) $pkg->id ? 'selected' : '' }}>
+                            {{ $pkg->package_name }} — {{ number_format($pkgPrice, 2, '.', '') }} ({{ max(1, (int) ($pkg->pkg_stock_out ?? 1)) }} pcs)
+                        </option>
+                    @endforeach
+                </select>
+            </div>
+        @endif
+
         @if($product->has_variant)
             @php $variant = $product->variantItems(); @endphp
             @foreach($variant as $attr)

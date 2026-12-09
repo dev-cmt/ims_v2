@@ -17,13 +17,13 @@ $(document).ready(function () {
                 </td>
                 <td>
                     <input type="number" step="0.01" min="0" class="form-control form-control-sm"
-                           name="packages[${idx}][sale_price]"
-                           placeholder="0.00" required>
+                           name="packages[${idx}][pkg_regular_price]"
+                           placeholder="0.00">
                 </td>
                 <td>
                     <input type="number" step="0.01" min="0" class="form-control form-control-sm"
-                           name="packages[${idx}][discount_price]"
-                           placeholder="0.00">
+                           name="packages[${idx}][pkg_sale_price]"
+                           placeholder="0.00" required>
                 </td>
                 <td>
                     <input type="number" min="1" class="form-control form-control-sm"

@@ -505,6 +505,36 @@
                 finalCalc();
             });
 
+            // ── Package Selection ─────────────────────────────────────────
+            $(document).on('change', '.package-select', function () {
+                const $select = $(this);
+                const $row = $select.closest('tr');
+                const productId = $select.data('product-id');
+                const pkgId = $select.val();
+                const qty = parseInt($row.find('.qty').val()) || 1;
+
+                if (pkgId) {
+                    let duplicate = false;
+                    $('#product-put tr').not($row).each(function () {
+                        const otherId = $(this).data('product-id');
+                        const otherPkg = $(this).find('.package-select').val();
+                        if (productId == otherId && pkgId == otherPkg) duplicate = true;
+                    });
+                    if (duplicate) {
+                        toastr.options = { positionClass: 'toast-top-center', timeOut: 2000 };
+                        toastr.error('This package already exists!');
+                        $select.val('');
+                        return;
+                    }
+                }
+
+                const pkgPrice = parseFloat($select.find('option:selected').data('price')) || parseFloat($row.data('main-price')) || 0;
+                $row.find('.price').val(pkgPrice.toFixed(2));
+                $row.find('.unit_price').text(pkgPrice.toFixed(2));
+                $row.find('.total_price').text((pkgPrice * qty).toFixed(2));
+                finalCalc();
+            });
+
             // ── Variant Selection ─────────────────────────────────────────
             $(document).on('change', '.attr_checkbox', function() {
                 const $row = $(this).closest('tr');
@@ -578,7 +608,8 @@
                 $('#product-put tr').each(function () {
                     let pid = $(this).data('product-id');
                     let hasVariant = $(this).data('has-variant');
-                    if (pid == productId && hasVariant == 0) {
+                    let hasPackage = $(this).data('has-package');
+                    if (pid == productId && hasVariant == 0 && hasPackage == 0) {
                         exists = true;
                         return false;
                     }

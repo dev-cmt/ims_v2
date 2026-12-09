@@ -17,6 +17,9 @@
         }
     } elseif ($data->has_variant && isset($attributes)) {
         $price = $attributes->variant_price;
+    } elseif ($data->has_package && $data->get_package && $data->get_package->isNotEmpty()) {
+        $firstPkg = $data->get_package->first();
+        $price = ($firstPkg->pkg_sale_price > 0) ? $firstPkg->pkg_sale_price : ($firstPkg->pkg_regular_price ?? 0);
     } else {
         $price = $regularPrice;
     }
@@ -24,6 +27,7 @@
 
 <tr data-product-id="{{ $data->id }}"
     data-has-variant="{{ $data->has_variant }}"
+    data-has-package="{{ $data->has_package ? 1 : 0 }}"
     data-main-price="{{ $regularPrice }}"
     data-wholesale-price="{{ $wholesalePrice ?? '' }}"
     data-min-wholesale-qty="{{ $minWholesaleQty }}">
@@ -38,6 +42,23 @@
             <br><small class="text-success"><i class="ti ti-percentage"></i> Wholesale: {{ number_format($wholesalePrice, 2) }}
                 @if($minWholesaleQty > 1)(min {{ $minWholesaleQty }})@endif
             </small>
+        @endif
+
+        @if($data->has_package && $data->get_package && $data->get_package->isNotEmpty())
+            <div class="mt-1">
+                <select name="package_choice[{{ $uniqRow }}]" class="form-select form-select-sm package-select" data-product-id="{{ $data->id }}" required>
+                    @foreach($data->get_package as $pkg)
+                        @php
+                            $pkgPrice = ($pkg->pkg_sale_price > 0) ? (float) $pkg->pkg_sale_price : (float) ($pkg->pkg_regular_price ?? 0);
+                        @endphp
+                        <option value="{{ $pkg->id }}"
+                                data-price="{{ number_format($pkgPrice, 2, '.', '') }}"
+                                data-stock-out="{{ max(1, (int) ($pkg->pkg_stock_out ?? 1)) }}">
+                            {{ $pkg->package_name }} — {{ number_format($pkgPrice, 2, '.', '') }} ({{ max(1, (int) ($pkg->pkg_stock_out ?? 1)) }} pcs)
+                        </option>
+                    @endforeach
+                </select>
+            </div>
         @endif
 
         @if($data->has_variant)

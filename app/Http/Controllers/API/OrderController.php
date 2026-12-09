@@ -6,13 +6,14 @@ use App\Http\Controllers\Controller;
 use App\Models\AbandonedCart;
 use App\Models\Customer;
 use App\Models\Product;
+use App\Models\ProductPackage;
 use App\Models\Sale;
 use App\Models\SaleItem;
 use App\Models\ReviewRating;
 use App\Models\ProductAttribute;
 use App\Models\User;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
 class OrderController extends Controller
@@ -31,8 +32,17 @@ class OrderController extends Controller
         $cartItems = [];
         foreach ($items as $item) {
             $attr = (array) ($item['attributes'] ?? []);
+            $productId = $item['product_id'] ?? $item['id'] ?? null;
+            $packageId = $item['package_id'] ?? $item['product_package_id'] ?? ($attr['package_id'] ?? null);
+
+            if (is_string($productId) && preg_match('/^(\d+)-package-(\d+)$/', $productId, $matches)) {
+                $productId = $matches[1];
+                $packageId = $packageId ?? $matches[2];
+            }
+
             $cartItems[] = [
-                'product_id' => $item['product_id'] ?? $item['id'] ?? null,
+                'product_id' => $productId,
+                'package_id' => $packageId,
                 'name'       => $item['name'] ?? null,
                 'sku'        => $item['sku'] ?? ($attr['sku'] ?? null),
                 'price'      => $item['price'] ?? 0,
@@ -77,6 +87,7 @@ class OrderController extends Controller
      */
     public function orderStore(Request $request)
     {
+        Log::info('Order Placement Request: ', $request->all());
         // Validate the request
         $request->validate([
             'store_id' => 'required|integer',
@@ -122,14 +133,29 @@ class OrderController extends Controller
         foreach ($products as $item) {
             $attr      = (array) ($item['attributes'] ?? []);
             $productId = $item['product_id'] ?? $item['id'] ?? null;
+            $packageId = $item['package_id'] ?? $item['product_package_id'] ?? ($attr['package_id'] ?? null);
+            if (is_string($productId) && preg_match('/^(\d+)-package-(\d+)$/', $productId, $matches)) {
+                $productId = $matches[1];
+                $packageId = $packageId ?? $matches[2];
+            }
             $sku       = $item['sku'] ?? ($attr['sku'] ?? null);
             $variant   = null;
+            $package   = null;
+
+            if ($packageId) {
+                $package = ProductPackage::when($productId, fn ($q) => $q->where('product_id', $productId))
+                    ->find($packageId);
+                if ($package && !$productId) {
+                    $productId = $package->product_id;
+                }
+            }
 
             // Extract numeric attribute IDs or fallback to ProductAttribute by SKU
             $raw = $attr['variant_value'] ?? (is_array($attr) ? $attr : null);
-            $attributeIds = $raw ? array_values(array_filter(is_array($raw) ? $raw : explode(',', (string) $raw), 'is_numeric')) : [];
+            $attributeIds = (!$package && $raw)
+                ? array_values(array_filter(is_array($raw) ? $raw : explode(',', (string) $raw), 'is_numeric')) : [];
 
-            if ($attributeIds && $productId) {
+            if (!$package && $attributeIds && $productId) {
                 sort($attributeIds);
                 $attributes = json_encode(array_map('strval', $attributeIds), JSON_UNESCAPED_SLASHES);
                 $variant = ProductAttribute::where('product_id', $productId)
@@ -137,7 +163,7 @@ class OrderController extends Controller
                     ->first();
             }
 
-            if (!$variant && $sku) {
+            if (!$package && !$variant && $sku) {
                 $variant = ProductAttribute::where(function ($q) use ($sku) {
                         $q->where('variant_sku', $sku)->orWhere('variant_code', $sku);
                     })
@@ -157,17 +183,37 @@ class OrderController extends Controller
                 }
             }
 
+            $product = $productId ? Product::find($productId) : null;
             $itemCode = $variant ? ($variant->variant_code ?: $variant->variant_sku)
-                    : (($product = Product::find($productId)) ? ($product->product_code ?: $sku) : ($item['item_code'] ?? $sku));
+                    : ($product ? ($product->product_code ?: $sku) : ($item['item_code'] ?? $sku));
+            if (!$sku && $product) {
+                $sku = $product->sku;
+            }
+
+            $itemOut = $package
+                ? max(1, (int) ($package->pkg_stock_out ?? 1))
+                : (($product && $product->stock_out > 0) ? (int) $product->stock_out : 1);
+
+            $unitPrice = isset($item['price']) && (float) $item['price'] > 0
+                ? (float) $item['price']
+                : ($package
+                    ? (($package->pkg_sale_price > 0) ? (float) $package->pkg_sale_price : (float) ($package->pkg_regular_price ?? 0))
+                    : 0);
+
+            $purchasePrice = ($product && $product->product_cost > 0)
+                ? (float) $product->product_cost
+                : ($unitPrice * 0.75);
 
             SaleItem::create([
                 'sale_id'        => $sale->id,
                 'product_id'     => $productId,
+                'package_id'     => $package ? $package->id : null,
                 'sku'            => $sku,
                 'item_code'      => $itemCode,
                 'quantity'       => $item['qty'] ?? $item['quantity'] ?? 1,
-                'unit_price'     => $item['price'] ?? 0,
-                'purchase_price' => ($item['price'] ?? 0) * 0.75,
+                'item_out'       => $itemOut,
+                'unit_price'     => $unitPrice,
+                'purchase_price' => $purchasePrice,
                 'attributes'     => !empty($attributeIds) ? json_encode(array_values(array_map('strval', $attributeIds))) : null,
             ]);
         }

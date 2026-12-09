@@ -135,7 +135,7 @@ class AppController extends Controller
         $storeResult = $this->resolveStore($storeId);
         if ($storeResult instanceof JsonResponse) return $storeResult;
 
-        $query = Product::with('get_product_attributes')
+        $query = Product::with(['get_product_attributes', 'get_package'])
             ->where(function ($q) use ($storeId) {
                 $q->whereJsonContains('store_ids', $storeId)
                 ->orWhereJsonContains('store_ids', (string) $storeId);
@@ -160,7 +160,7 @@ class AppController extends Controller
 
         $products = $query->select(
             'id', 'parent_id', 'category_ids', 'store_ids', 'name', 'slug', 'sku',
-            'image', 'thumbnail', 'hover_image', 'image_gallery', 'has_variant', 'choice_attributes',
+            'image', 'thumbnail', 'hover_image', 'image_gallery', 'has_variant', 'has_package', 'choice_attributes',
             'regular_price', 'sale_price', 'alert_quantity', 'total_stock',
             'combo_products', 'delivery_text', 'product_tag', 'position', 'free_shipping', 'related_products', 'status'
         )->orderBy('position', 'desc')->orderBy('id', 'desc')->get();

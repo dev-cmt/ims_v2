@@ -8,6 +8,7 @@ use App\Models\Courier;
 use App\Models\Customer;
 use App\Models\Product;
 use App\Models\ProductAttribute;
+use App\Models\ProductPackage;
 use App\Models\SaleItem;
 use App\Models\SaleTransaction;
 use App\Models\User;
@@ -148,7 +149,7 @@ class SaleController extends Controller
         $data['sales'] = (clone $baseQuery)
             ->when($request->filled('status'), fn ($q) => $q->where('status', $request->status)
             )
-            ->with('get_store', 'sale_items', 'get_user')
+            ->with('get_store', 'sale_items.package', 'get_user')
             ->orderByDesc('id')
             ->paginate($paginate)
             ->appends($request->all());
@@ -266,11 +267,27 @@ class SaleController extends Controller
                         ? (float) $request->price[$key]
                         : ($product->sale_price > 0 ? $product->sale_price : $product->regular_price);
                     $attributes = null;
+                    $package = null;
                     $rowIdentifier = isset($request->row_ids[$key]) ? $request->row_ids[$key] : $key;
                     $item_code = $product->product_code; // default: simple product code
+                    $itemOut = ($product->stock_out > 0) ? (int) $product->stock_out : 1;
+
+                    // 1. Logic for packages
+                    $packageId = $request->input("package_choice.$rowIdentifier") ?? ($request->input("package_id.$key") ?? null);
+                    if ($product->has_package && $packageId) {
+                        $package = ProductPackage::where('product_id', $productId)->find($packageId);
+                        if ($package) {
+                            $itemOut = max(1, (int) ($package->pkg_stock_out ?? 1));
+                            if (!isset($request->price[$key]) || empty($request->price[$key])) {
+                                $unit_price = ($package->pkg_sale_price > 0)
+                                    ? (float) $package->pkg_sale_price
+                                    : (float) ($package->pkg_regular_price ?? 0);
+                            }
+                        }
+                    }
 
                     // 2. Logic for variants
-                    if ($product->has_variant && isset($request->attribute_choice[$rowIdentifier])) {
+                    if (!$package && $product->has_variant && isset($request->attribute_choice[$rowIdentifier])) {
                         $attribute_item_ids = array_values($request->attribute_choice[$rowIdentifier]);
                         $attributes = json_encode(array_map('strval', tap($attribute_item_ids, fn (&$arr) => sort($arr))), JSON_UNESCAPED_SLASHES); // "["2","17"]"
 
@@ -295,10 +312,11 @@ class SaleController extends Controller
                     SaleItem::create([
                         'sale_id'        => $sale->id,
                         'product_id'     => $productId,
+                        'package_id'     => $package ? $package->id : null,
                         'sku'            => $sku,
                         'item_code'      => $item_code,
                         'quantity'       => $request->qty[$key],
-                        'item_out'       => $product->stock_out,
+                        'item_out'       => $itemOut,
                         'purchase_price' => $purchase_price,
                         'unit_price'     => $unit_price,
                         'attributes'     => $attributes,
@@ -389,7 +407,7 @@ class SaleController extends Controller
 
     public function edit($id, Request $request)
     {
-        $data['sale'] = Sale::with('sale_items')->find($id);
+        $data['sale'] = Sale::with(['sale_items.get_product.get_package', 'sale_items.package'])->find($id);
         $data['products'] = Product::where('status', 1)->latest()->get();
         // $data['products_id'] = Product::where('id', 262)->get();
         //dd($data['products']);
@@ -543,11 +561,27 @@ class SaleController extends Controller
                     $unit_price = isset($request->price[$key]) && $request->price[$key] > 0 ? (float) $request->price[$key]
                                     : ($product->sale_price > 0 ? $product->sale_price : $product->regular_price);
                     $attributes = null;
+                    $package = null;
                     $rowIdentifier = isset($request->row_ids[$key]) ? $request->row_ids[$key] : $key;
                     $item_code = $product->product_code; // default: simple product code
+                    $itemOut = ($product->stock_out > 0) ? (int) $product->stock_out : 1;
+
+                    // 1. Logic for packages
+                    $packageId = $request->input("package_choice.$rowIdentifier") ?? ($request->input("package_id.$key") ?? null);
+                    if ($product->has_package && $packageId) {
+                        $package = ProductPackage::where('product_id', $productId)->find($packageId);
+                        if ($package) {
+                            $itemOut = max(1, (int) ($package->pkg_stock_out ?? 1));
+                            if (!isset($request->price[$key]) || empty($request->price[$key])) {
+                                $unit_price = ($package->pkg_sale_price > 0)
+                                    ? (float) $package->pkg_sale_price
+                                    : (float) ($package->pkg_regular_price ?? 0);
+                            }
+                        }
+                    }
 
                     // 2. Logic to find attributes for THIS specific row
-                    if ($product->has_variant && isset($request->attribute_choice[$rowIdentifier])) {
+                    if (!$package && $product->has_variant && isset($request->attribute_choice[$rowIdentifier])) {
                         $attribute_item_ids = array_values($request->attribute_choice[$rowIdentifier]);
                         $attributes = json_encode(array_map('strval', tap($attribute_item_ids, fn (&$arr) => sort($arr))), JSON_UNESCAPED_SLASHES); // "[\"2\",\"17\"]"
 
@@ -575,12 +609,13 @@ class SaleController extends Controller
                             'sale_id'    => $sale->id,
                             'product_id' => $productId,
                             'attributes' => $attributes,
+                            'package_id' => $package ? $package->id : null,
                         ],
                         [
                             'sku'            => $sku,
                             'item_code'      => $item_code,
                             'quantity'       => $request->qty[$key],
-                            'item_out'       => $product->stock_out,
+                            'item_out'       => $itemOut,
                             'purchase_price' => $purchase_price,
                             'unit_price'     => $unit_price,
                         ]
@@ -737,7 +772,7 @@ class SaleController extends Controller
 
     public function saleAjaxGetProducts(Request $request)
     {
-        $data = Product::find($request->id);
+        $data = Product::with('get_package')->find($request->id);
         $attributes = ProductAttribute::where('product_id', $request->id)->first();
         $is_wholesale = (bool) $request->input('is_wholesale', false);
         return view('backEnd.sale.ajax_products', compact('data', 'attributes', 'is_wholesale'))->render();

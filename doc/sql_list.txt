@@ -9,8 +9,8 @@ CREATE TABLE IF NOT EXISTS `product_packages` (
   `product_id` BIGINT UNSIGNED NOT NULL,
   `package_name` VARCHAR(255) NOT NULL,
   `discount_text` VARCHAR(255) NULL DEFAULT NULL,
-  `sale_price` DECIMAL(12, 2) NOT NULL DEFAULT '0.00',
-  `discount_price` DECIMAL(12, 2) NULL DEFAULT NULL,
+  `pkg_regular_price` DECIMAL(12, 2) NOT NULL DEFAULT '0.00',
+  `pkg_sale_price` DECIMAL(12, 2) NULL DEFAULT NULL,
   `pkg_stock_out` INT NOT NULL DEFAULT 1,
   `created_at` TIMESTAMP NULL DEFAULT NULL,
   `updated_at` TIMESTAMP NULL DEFAULT NULL,
@@ -20,6 +20,8 @@ CREATE TABLE IF NOT EXISTS `product_packages` (
     ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+ALTER TABLE `sale_items`
+ADD COLUMN `package_id` BIGINT UNSIGNED NULL AFTER `product_id`;
 -- =================================
 -- 10-09-26
 -- =================================

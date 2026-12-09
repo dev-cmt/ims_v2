@@ -712,6 +712,9 @@
                                                         <div>
                                                             <span class="text-danger fw-bold">{{ $product->quantity }}</span>
                                                             x {{ $product->get_product->name }}
+                                                            @if ($product->package)
+                                                                <br><small class="badge bg-info-transparent text-info">Package: {{ $product->package->package_name }} ({{ (int) ($product->item_out ?: 1) }} pcs)</small>
+                                                            @endif
                                                             @if (!empty($product->attributes))
                                                                 <?php
                                                                     $ids = json_decode($product->attributes, true) ?? [];

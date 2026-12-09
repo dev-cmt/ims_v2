@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Attribute;
 use App\Models\AttributeItem;
 use App\Models\Product;
+use App\Models\ProductPackage;
 use App\Models\User;
 use App\Models\Sale;
 use App\Models\SaleItem;
@@ -80,10 +81,15 @@ class IncompleteOrdersController extends Controller
             ]);
 
             // 6️⃣ Insert Sale Items
-            $items = json_decode($abandoned->abandoned_item, true);
+            $items = json_decode($abandoned->abandoned_item, true) ?? [];
             foreach ($items as $item) {
+                $packageId = $item['package_id'] ?? $item['product_package_id'] ?? ($item['attributes']['package_id'] ?? null);
+                $package = ($packageId && !empty($item['product_id']))
+                    ? ProductPackage::where('product_id', $item['product_id'])->find($packageId)
+                    : null;
+
                 $variantAttrIds = [];
-                if (!empty($item['attributes']) && is_array($item['attributes'])) {
+                if (!$package && !empty($item['attributes']) && is_array($item['attributes'])) {
                     foreach ($item['attributes'] as $attrName => $attrValue) {
                         if ($attrName === 'variant_value') {
                             $variantAttrIds = array_merge(
@@ -93,7 +99,7 @@ class IncompleteOrdersController extends Controller
                             continue;
                         }
 
-                        if (in_array(strtolower($attrName), ['sku', 'variant', 'slug', 'image'], true)) {
+                        if (in_array(strtolower($attrName), ['sku', 'variant', 'slug', 'image', 'package_id'], true)) {
                             continue;
                         }
 
@@ -114,7 +120,7 @@ class IncompleteOrdersController extends Controller
                 $variant = null;
                 $sku = $item['sku'] ?? ($product->sku ?? null);
 
-                if (!empty($variantAttrIds)) {
+                if (!$package && !empty($variantAttrIds)) {
                     sort($variantAttrIds);
                     $variantAttributes = json_encode(array_map('strval', $variantAttrIds), JSON_UNESCAPED_SLASHES);
                     $variant = ProductAttribute::where('product_id', $item['product_id'])
@@ -122,7 +128,7 @@ class IncompleteOrdersController extends Controller
                         ->first();
                 }
 
-                if (!$variant && $sku) {
+                if (!$package && !$variant && $sku) {
                     $variant = ProductAttribute::where('product_id', $item['product_id'])
                         ->where(function ($q) use ($sku) {
                             $q->where('variant_sku', $sku)->orWhere('variant_code', $sku);
@@ -135,16 +141,27 @@ class IncompleteOrdersController extends Controller
 
                 $itemCode = !empty(trim((string) $itemCode)) ? trim((string) $itemCode) : null;
 
+                $itemOut = $package
+                    ? max(1, (int) ($package->pkg_stock_out ?? 1))
+                    : ($product->stock_out ?? 1);
+
+                $unitPrice = isset($item['price']) && (float) $item['price'] > 0
+                    ? (float) $item['price']
+                    : ($package
+                        ? (($package->pkg_sale_price > 0) ? (float) $package->pkg_sale_price : (float) ($package->pkg_regular_price ?? 0))
+                        : 0);
+
                 SaleItem::create([
                     'sale_id'        => $sale->id,
                     'product_id'     => $item['product_id'],
+                    'package_id'     => $package ? $package->id : null,
                     'sku'            => $sku,
                     'item_code'      => $itemCode,
-                    'quantity'       => $item['qty'],
-                    'item_out'       => $product->stock_out ?? 1,
-                    'purchase_price' => $item['price'] * 0.75,  // $product->product_cost
-                    'unit_price'     => $item['price'],         // $product->sale_price,
-                    'attributes'     => json_encode($variantAttrIds),
+                    'quantity'       => $item['qty'] ?? 1,
+                    'item_out'       => $itemOut,
+                    'purchase_price' => $unitPrice * 0.75,  // $product->product_cost
+                    'unit_price'     => $unitPrice,         // $product->sale_price,
+                    'attributes'     => !empty($variantAttrIds) ? json_encode($variantAttrIds) : null,
                 ]);
             }
 
@@ -207,7 +224,15 @@ class IncompleteOrdersController extends Controller
 
         $items = [];
         foreach ($abandonedItems as $key => $item) {
-            $product = Product::find($item['product_id'] ?? null);
+            $productId = $item['product_id'] ?? null;
+            $packageId = $item['package_id'] ?? $item['product_package_id'] ?? ($item['attributes']['package_id'] ?? null);
+
+            if (is_string($productId) && preg_match('/^(\d+)-package-(\d+)$/', $productId, $matches)) {
+                $productId = $matches[1];
+                $packageId = $packageId ?? $matches[2];
+            }
+
+            $product = Product::with('get_package')->find($productId);
             if (!$product) continue;
 
             $assignedIds = [];
@@ -242,6 +267,8 @@ class IncompleteOrdersController extends Controller
                 'product_id'   => $product->id,
                 'product_name' => $product->name,
                 'has_variant'  => $product->has_variant,
+                'has_package'  => (bool) $product->has_package,
+                'package_id'   => $packageId,
                 'qty'          => $item['qty'] ?? 1,
                 'price'        => $item['price'] ?? ($product->sale_price > 0 ? $product->sale_price : $product->regular_price),
                 'sku'          => $item['sku'] ?? $product->sku,
@@ -262,12 +289,19 @@ class IncompleteOrdersController extends Controller
 
     public function getProductRow(Request $request)
     {
-        $product = Product::find($request->product_id);
+        $product = Product::with('get_package')->find($request->product_id);
         if (!$product) {
             return response()->json(['error' => 'Product not found'], 404);
         }
 
-        $price = $product->sale_price > 0 ? $product->sale_price : $product->regular_price;
+        $packageId = null;
+        if ($product->has_package && $product->get_package && $product->get_package->isNotEmpty()) {
+            $firstPkg = $product->get_package->first();
+            $packageId = $firstPkg->id;
+            $price = ($firstPkg->pkg_sale_price > 0) ? (float) $firstPkg->pkg_sale_price : (float) ($firstPkg->pkg_regular_price ?? 0);
+        } else {
+            $price = $product->sale_price > 0 ? $product->sale_price : $product->regular_price;
+        }
         $uniqRow = uniqid('row_');
 
         $item = [
@@ -275,6 +309,8 @@ class IncompleteOrdersController extends Controller
             'product_id'   => $product->id,
             'product_name' => $product->name,
             'has_variant'  => $product->has_variant,
+            'has_package'  => (bool) $product->has_package,
+            'package_id'   => $packageId,
             'qty'          => 1,
             'price'        => $price,
             'sku'          => $product->sku,
@@ -338,8 +374,13 @@ class IncompleteOrdersController extends Controller
                 $itemSubtotal = $qty * $price;
                 $subtotal += $itemSubtotal;
 
+                $packageId = $request->input("package_choice.$rowId") ?? $request->input("package_id.$index") ?? null;
+                $package = ($product->has_package && $packageId)
+                    ? ProductPackage::where('product_id', $productId)->find($packageId)
+                    : null;
+
                 $attributesMap = [];
-                if ($product->has_variant && isset($request->attribute_choice[$rowId]) && is_array($request->attribute_choice[$rowId])) {
+                if (!$package && $product->has_variant && isset($request->attribute_choice[$rowId]) && is_array($request->attribute_choice[$rowId])) {
                     foreach ($request->attribute_choice[$rowId] as $attrId => $attrItemId) {
                         $attribute = Attribute::find($attrId);
                         $attributeItem = AttributeItem::find($attrItemId);
@@ -352,6 +393,7 @@ class IncompleteOrdersController extends Controller
 
                 $abandonedItems[] = [
                     'product_id' => (int) $productId,
+                    'package_id' => $package ? $package->id : null,
                     'qty'        => $qty,
                     'price'      => $price,
                     'sku'        => $product->sku ?? '',

@@ -58,6 +58,9 @@
                                                     </form>
                                                 @endif
                                                 {{Str::limit($sale_item->get_product->name,45)}}
+                                                @if($sale_item->package)
+                                                    <br><small class="badge bg-info-transparent text-info">Package: {{ $sale_item->package->package_name }} ({{ (int) ($sale_item->item_out ?: 1) }} pcs)</small>
+                                                @endif
                                                 @if($sale_item->get_product->has_variant ==1)
                                                     <br>
                                                     @php($k=0)

@@ -101,6 +101,7 @@
                                                 @if($product)
                                                     <tr data-product-id="{{ $product->id }}"
                                                         data-has-variant="{{ $product->has_variant }}"
+                                                        data-has-package="{{ $product->has_package ? 1 : 0 }}"
                                                         data-main-price="{{ $product->sale_price > 0 ? $product->sale_price : $product->regular_price }}"
                                                         data-wholesale-price="{{ $product->wholesale_price ?? '' }}"
                                                         data-min-wholesale-qty="{{ $product->min_wholesale_qty ?? 1 }}">
@@ -114,6 +115,24 @@
                                                                 <br><small class="text-success"><i class="ti ti-percentage"></i> Wholesale: {{ number_format($product->wholesale_price, 2) }}
                                                                     @if(($product->min_wholesale_qty ?? 1) > 1)(min {{ $product->min_wholesale_qty }})@endif
                                                                 </small>
+                                                            @endif
+                                                            @if($product->has_package && $product->get_package && $product->get_package->isNotEmpty())
+                                                                <div class="mt-1">
+                                                                    <select name="package_choice[{{ $index }}]" class="form-select form-select-sm package-select" data-product-id="{{ $product->id }}" required>
+                                                                        <option value="">-- Select Package --</option>
+                                                                        @foreach($product->get_package as $pkg)
+                                                                            @php
+                                                                                $pkgPrice = ($pkg->pkg_sale_price > 0) ? (float) $pkg->pkg_sale_price : (float) ($pkg->pkg_regular_price ?? 0);
+                                                                            @endphp
+                                                                            <option value="{{ $pkg->id }}"
+                                                                                    data-price="{{ number_format($pkgPrice, 2, '.', '') }}"
+                                                                                    data-stock-out="{{ max(1, (int) ($pkg->pkg_stock_out ?? 1)) }}"
+                                                                                    {{ $sale_item->package_id == $pkg->id ? 'selected' : '' }}>
+                                                                                {{ $pkg->package_name }} — {{ number_format($pkgPrice, 2, '.', '') }} ({{ max(1, (int) ($pkg->pkg_stock_out ?? 1)) }} pcs)
+                                                                            </option>
+                                                                        @endforeach
+                                                                    </select>
+                                                                </div>
                                                             @endif
                                                             @if($product->has_variant)
                                                                 @php
@@ -630,6 +649,36 @@
                 finalCalc();
             });
 
+            // ── Package Selection ─────────────────────────────────────────
+            $(document).on('change', '.package-select', function () {
+                const $select = $(this);
+                const $row = $select.closest('tr');
+                const productId = $select.data('product-id');
+                const pkgId = $select.val();
+                const qty = parseInt($row.find('.qty').val()) || 1;
+
+                if (pkgId) {
+                    let duplicate = false;
+                    $('#product-put tr').not($row).each(function () {
+                        const otherId = $(this).data('product-id');
+                        const otherPkg = $(this).find('.package-select').val();
+                        if (productId == otherId && pkgId == otherPkg) duplicate = true;
+                    });
+                    if (duplicate) {
+                        toastr.options = { positionClass: 'toast-top-center', timeOut: 2000 };
+                        toastr.error('This package already exists!');
+                        $select.val('');
+                        return;
+                    }
+                }
+
+                const pkgPrice = parseFloat($select.find('option:selected').data('price')) || parseFloat($row.data('main-price')) || 0;
+                $row.find('.price').val(pkgPrice.toFixed(2));
+                $row.find('.unit_price').text(pkgPrice.toFixed(2));
+                $row.find('.total_price').text((pkgPrice * qty).toFixed(2));
+                finalCalc();
+            });
+
             // ── Variant Selection ─────────────────────────────────────────
             $(document).on('change', '.attr_checkbox', function() {
                 const $row = $(this).closest('tr');
@@ -702,7 +751,8 @@
                 $('#product-put tr').each(function () {
                     let pid = $(this).data('product-id');
                     let hasVariant = $(this).data('has-variant');
-                    if (pid == productId && hasVariant == 0) { exists = true; return false; }
+                    let hasPackage = $(this).data('has-package');
+                    if (pid == productId && hasVariant == 0 && hasPackage == 0) { exists = true; return false; }
                 });
                 if (exists) {
                     toastr.options = { positionClass: 'toast-top-center', timeOut: 2000 };

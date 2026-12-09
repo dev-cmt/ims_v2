@@ -23,8 +23,8 @@
                 <tr>
                     <th>Package Name <span class="text-danger">*</span></th>
                     <th>Discount Text</th>
+                    <th width="16%">Regular Price</th>
                     <th width="16%">Sale Price <span class="text-danger">*</span></th>
-                    <th width="16%">Discount Price</th>
                     <th width="14%">Stock Out</th>
                     <th width="7%" class="text-center">Action</th>
                 </tr>
@@ -51,17 +51,17 @@
                         </td>
                         <td>
                             <input type="number" step="0.01" min="0" class="form-control form-control-sm"
-                                   name="packages[{{ $idx }}][sale_price]"
-                                   value="{{ isset($pkg['sale_price']) ? (float) $pkg['sale_price'] : '' }}"
+                                   name="packages[{{ $idx }}][pkg_regular_price]"
+                                   value="{{ isset($pkg['pkg_regular_price']) && $pkg['pkg_regular_price'] !== '' ? (float) $pkg['pkg_regular_price'] : '' }}"
                                    placeholder="0.00"
-                                   required {{ $isPackageActive ? '' : 'disabled' }}>
+                                   {{ $isPackageActive ? '' : 'disabled' }}>
                         </td>
                         <td>
                             <input type="number" step="0.01" min="0" class="form-control form-control-sm"
-                                   name="packages[{{ $idx }}][discount_price]"
-                                   value="{{ isset($pkg['discount_price']) && $pkg['discount_price'] !== '' ? (float) $pkg['discount_price'] : '' }}"
+                                   name="packages[{{ $idx }}][pkg_sale_price]"
+                                   value="{{ isset($pkg['pkg_sale_price']) ? (float) $pkg['pkg_sale_price'] : '' }}"
                                    placeholder="0.00"
-                                   {{ $isPackageActive ? '' : 'disabled' }}>
+                                   required {{ $isPackageActive ? '' : 'disabled' }}>
                         </td>
                         <td>
                             <input type="number" min="1" class="form-control form-control-sm"
@@ -92,15 +92,15 @@
                         </td>
                         <td>
                             <input type="number" step="0.01" min="0" class="form-control form-control-sm"
-                                   name="packages[0][sale_price]"
+                                   name="packages[0][pkg_regular_price]"
                                    placeholder="0.00"
-                                   required {{ $isPackageActive ? '' : 'disabled' }}>
+                                   {{ $isPackageActive ? '' : 'disabled' }}>
                         </td>
                         <td>
                             <input type="number" step="0.01" min="0" class="form-control form-control-sm"
-                                   name="packages[0][discount_price]"
+                                   name="packages[0][pkg_sale_price]"
                                    placeholder="0.00"
-                                   {{ $isPackageActive ? '' : 'disabled' }}>
+                                   required {{ $isPackageActive ? '' : 'disabled' }}>
                         </td>
                         <td>
                             <input type="number" min="1" class="form-control form-control-sm"

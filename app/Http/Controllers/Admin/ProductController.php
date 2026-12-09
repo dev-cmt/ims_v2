@@ -794,15 +794,15 @@ class ProductController extends Controller
                 : null;
 
             $data = [
-                'package_name'   => trim((string) ($pkg['package_name'] ?? '')),
-                'discount_text'  => isset($pkg['discount_text']) && trim((string) $pkg['discount_text']) !== ''
+                'package_name'      => trim((string) ($pkg['package_name'] ?? '')),
+                'discount_text'     => isset($pkg['discount_text']) && trim((string) $pkg['discount_text']) !== ''
                     ? trim((string) $pkg['discount_text'])
                     : null,
-                'sale_price'     => (float) ($pkg['sale_price'] ?? 0),
-                'discount_price' => isset($pkg['discount_price']) && $pkg['discount_price'] !== ''
-                    ? (float) $pkg['discount_price']
+                'pkg_regular_price' => isset($pkg['pkg_regular_price']) && $pkg['pkg_regular_price'] !== ''
+                    ? (float) $pkg['pkg_regular_price']
                     : null,
-                'pkg_stock_out'  => max(1, (int) ($pkg['pkg_stock_out'] ?? 1)),
+                'pkg_sale_price'    => (float) ($pkg['pkg_sale_price'] ?? 0),
+                'pkg_stock_out'     => max(1, (int) ($pkg['pkg_stock_out'] ?? 1)),
             ];
 
             $package = $package ?: new ProductPackage(['product_id' => $product->id]);

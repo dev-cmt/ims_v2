@@ -71,9 +71,19 @@
                                     @if($product)
                                         <span class="text-danger fw-bold">{{ $abandoned_item['qty'] }}</span> x {{ $product->name }} <br>
 
+                                        @php
+                                            $pkgId = $abandoned_item['package_id'] ?? $abandoned_item['product_package_id'] ?? ($abandoned_item['attributes']['package_id'] ?? null);
+                                            $pkgObj = $pkgId ? \App\Models\ProductPackage::find($pkgId) : null;
+                                        @endphp
+                                        @if($pkgObj)
+                                            <small class="fw-bold text-success">
+                                                Package: {{ $pkgObj->package_name }} ({{ max(1, (int) ($pkgObj->pkg_stock_out ?? 1)) }} pcs)
+                                            </small><br>
+                                        @endif
+
                                         @if (!empty($abandoned_item['attributes']) && is_array($abandoned_item['attributes']))
                                             @php
-                                                $hiddenAttributes = ['sku', 'variant', 'variant_value', 'slug', 'image'];
+                                                $hiddenAttributes = ['sku', 'variant', 'variant_value', 'slug', 'image', 'package_id', 'package_name'];
                                                 $displayAttributes = collect($abandoned_item['attributes'])
                                                     ->reject(function ($value, $name) use ($hiddenAttributes) {
                                                         return $value === null || in_array(strtolower($name), $hiddenAttributes, true);
@@ -271,6 +281,18 @@
             // Recalculate on Shipping or Discount change
             $(document).on('input change', '.calc-field', function () {
                 recalculateTotals();
+            });
+
+            // Handle Package Selection Change
+            $(document).on('change', '.incomplete-package-select', function () {
+                var $row = $(this).closest('tr');
+                var pkgPrice = parseFloat($(this).find('option:selected').data('price'));
+                if (!isNaN(pkgPrice)) {
+                    $row.find('.price-input').val(pkgPrice.toFixed(2));
+                    var qty = parseFloat($row.find('.qty-input').val()) || 0;
+                    $row.find('.row-total').text((qty * pkgPrice).toFixed(2));
+                    recalculateTotals();
+                }
             });
 
             // Handle Variant Selection Change via AJAX
