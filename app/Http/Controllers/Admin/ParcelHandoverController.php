@@ -109,8 +109,18 @@ class ParcelHandoverController extends Controller
                         $avail = StockService::getAvailableStock($subProd->id, $sku, $ci->attributes ?? null, $code);
 
                         if ($avail < $need) {
+                            $variantLabel = '';
+                            if (!empty($ci->attributes)) {
+                                $attrIds = json_decode((string) $ci->attributes, true) ?? [];
+                                if (is_array($attrIds) && !empty($attrIds)) {
+                                    $names = DB::table('attribute_items')->whereIn('id', $attrIds)->pluck('name')->implode(', ');
+                                    if ($names !== '') {
+                                        $variantLabel = " [{$names}]";
+                                    }
+                                }
+                            }
                             $stockWarnings[] = [
-                                'product'   => "{$subProd->name} (Combo: {$product->name})",
+                                'product'   => "{$subProd->name}{$variantLabel} (Combo: {$product->name})",
                                 'sku'       => $sku,
                                 'needed'    => $need,
                                 'available' => $avail,
@@ -172,17 +182,34 @@ class ParcelHandoverController extends Controller
                 $attributes = $item->attributes ?? null;
 
                 if ($item->combo_items && $item->combo_items->isNotEmpty()) {
-                    $usedPurchaseId = StockService::comboStockOut($item->combo_items, Sale::class, $sale->id, 1);
-                    // Record one entry per combo sub-item
+                    // Stock out each combo item variant-wise and capture its exact purchase lot ID
                     foreach ($item->combo_items as $ci) {
+                        $ciProd = $ci->product ?: Product::find($ci->product_id);
+                        $ciStockOut = ($ciProd && $ciProd->stock_out > 0) ? (int) $ciProd->stock_out : 1;
+                        $ciItemOut = (float) ($ci->item_out ?: $ciStockOut);
+                        $ciQty = (int) (($ci->quantity ?: $item->quantity ?: 1) * $ciItemOut);
+                        $ciSku = $ci->combo_sku ?: ($ciProd->sku ?? $sku);
+                        $ciCode = $ci->item_code ?: ($ciProd->product_code ?? $item_code);
+                        $ciAttrs = $ci->attributes ?? null;
+
+                        $usedPurchaseId = StockService::stockOut(
+                            $ci->product_id,
+                            $ciQty,
+                            $ciSku,
+                            Sale::class,
+                            $sale->id,
+                            $ciAttrs,
+                            $ciCode
+                        );
+
                         if ($handover) {
                             ParcelHandoverItem::create([
                                 'parcel_handover_id' => $handover->id,
                                 'purchase_id'        => $usedPurchaseId,
-                                'sku'                => $ci->combo_sku ?? $ci->sku ?? $sku,
-                                'item_code'          => $ci->item_code ?? $item_code,
-                                'quantity'           => (int)($item->quantity ?: 1) * max(1, (int)($ci->item_out ?? 1)),
-                                'unit_price'         => $item->unit_price ?? 0,
+                                'sku'                => $ciSku,
+                                'item_code'          => $ciCode,
+                                'quantity'           => $ciQty,
+                                'unit_price'         => ($ci->unit_price ?? 0) > 0 ? $ci->unit_price : ($item->unit_price ?? 0),
                             ]);
                         }
                     }

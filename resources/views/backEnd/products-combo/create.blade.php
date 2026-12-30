@@ -71,11 +71,20 @@
                             <label for="combo_products">Combo Products <span class="text-danger">*</span></label>
                             <select name="combo_products[]" id="combo_products" class="form-control select2" multiple required data-placeholder="-- Select Products --">
                                 @foreach($allProducts->whereNull('combo_products') as $prod)
+                                    @php
+                                        $comboDefaultPrice = $prod->sale_price > 0
+                                            ? $prod->sale_price
+                                            : ($prod->regular_price > 0
+                                                ? $prod->regular_price
+                                                : (optional($prod->get_product_attributes->first())->variant_price ?? 0));
+                                        $isVariantProd = !empty($prod->has_variant) || $prod->get_product_attributes->isNotEmpty();
+                                    @endphp
                                     <option value="{{ $prod->id }}"
                                         data-id="{{ $prod->id }}"
-                                        data-name="{{ $prod->name }}"
-                                        data-sale_price="{{ $prod->sale_price }}"
-                                    >{{ $prod->name }}</option>
+                                        data-name="{{ $prod->name }}{{ $isVariantProd ? ' (Variant)' : '' }}"
+                                        data-sale_price="{{ $comboDefaultPrice }}"
+                                        data-has-variant="{{ $isVariantProd ? 1 : 0 }}"
+                                    >{{ $prod->name }}{{ $isVariantProd ? ' (Variant)' : '' }}</option>
                                 @endforeach
                             </select>
                         </div>

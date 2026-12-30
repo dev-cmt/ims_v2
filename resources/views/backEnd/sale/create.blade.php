@@ -9,6 +9,16 @@
         .pathao_block {
             display: none;
         }
+        .sale-combo-header { display: flex; align-items: center; gap: .5rem; }
+        .sale-combo-image { width: 54px; height: 54px; object-fit: cover; border: 1px solid #e5e7eb; border-radius: .5rem; }
+        .sale-combo-list { display: grid; gap: .5rem; margin-top: .75rem; }
+        .sale-combo-item { display: flex; align-items: flex-start; gap: .75rem; padding: .5rem .65rem; border: 1px solid #d7e2f0; border-radius: .5rem; }
+        .sale-combo-item-details { flex: 1; min-width: 0; }
+        .sale-combo-item-title { display: flex; align-items: center; gap: .5rem; padding-bottom: .4rem; border-bottom: 1px solid #e5edf6; }
+        .sale-combo-attribute { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; margin-top: .45rem; }
+        .sale-combo-options { display: flex; flex-wrap: wrap; gap: .35rem; }
+        .sale-combo-options .btn { margin: 0; }
+        .sale-combo-qty { width: 70px; flex: 0 0 70px; }
     </style>
 @endsection
 @php
@@ -60,7 +70,11 @@
                                     <select id="product-select" class="form-select select2">
                                         <option value="">--Select Product--</option>
                                         @foreach($products as $product)
-                                            <option value="{{$product->id}}">{{$product->name}}</option>
+                                            @php
+                                                $isComboOption = ($product->get_combo_products && $product->get_combo_products->isNotEmpty()) || !empty($product->combo_products);
+                                                $comboHasVarOption = $isComboOption && $product->get_combo_products->contains(fn($c) => $c->product && (!empty($c->product->has_variant) || $c->product->get_product_attributes->isNotEmpty()));
+                                            @endphp
+                                            <option value="{{$product->id}}">{{$product->name}}{{ $isComboOption ? ($comboHasVarOption ? ' [Combo - Variant]' : ' [Combo]') : '' }}</option>
                                         @endforeach
                                     </select>
                                 </div>
@@ -426,6 +440,7 @@
                         let $newRow = $(html);
                         // Restore qty
                         $newRow.find('.qty').val(r.qty);
+                        $newRow.find('.sale-combo-qty input').val(r.qty);
                         let price = parseFloat($newRow.find('.price').val()) || 0;
                         $newRow.find('.total_price').text((price * r.qty).toFixed(2));
                         $('#product-put').append($newRow);
@@ -593,6 +608,9 @@
             });
 
             $(document).on('input keyup change', '#shipping_cost, #discount, #paid', finalCalc);
+            $(document).on('input change', '.qty', function () {
+                $(this).closest('tr').find('.sale-combo-qty input').val(this.value);
+            });
 
             $(document).on('click', '.shipping_method', function () {
                 $('#shipping_cost').val($(this).data('amount'));
@@ -609,7 +627,8 @@
                     let pid = $(this).data('product-id');
                     let hasVariant = $(this).data('has-variant');
                     let hasPackage = $(this).data('has-package');
-                    if (pid == productId && hasVariant == 0 && hasPackage == 0) {
+                    let hasComboVariant = $(this).data('has-combo-variant');
+                    if (pid == productId && hasVariant == 0 && hasPackage == 0 && hasComboVariant == 0) {
                         exists = true;
                         return false;
                     }

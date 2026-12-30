@@ -277,8 +277,7 @@ class SyncCourierStatus extends Command
                 }
             }
         }
-
-        Log::info("Courier Status Sync Results: ", $results);
+        // Log::info("Courier Status Sync Results: ", $results);
 
         $this->info("Processed " . count($results) . " courier status records.");
         return 0;

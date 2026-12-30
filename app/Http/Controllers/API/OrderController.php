@@ -38,9 +38,11 @@ class OrderController extends Controller
             if (is_string($productId) && preg_match('/^(\d+)-package-(\d+)$/', $productId, $matches)) {
                 $productId = $matches[1];
                 $packageId = $packageId ?? $matches[2];
+            } elseif (is_string($productId) && preg_match('/^(\d+)-combo-/', $productId, $matches)) {
+                $productId = $matches[1];
             }
 
-            $cartItems[] = [
+            $cartItem = [
                 'product_id' => $productId,
                 'package_id' => $packageId,
                 'name'       => $item['name'] ?? null,
@@ -49,6 +51,12 @@ class OrderController extends Controller
                 'qty'        => $item['quantity'] ?? $item['qty'] ?? 1,
                 'attributes' => $attr,
             ];
+            $incomingCombos = $item['combo_variants'] ?? $item['combo_items'] ?? ($attr['combo_variants'] ?? $attr['combo_items'] ?? null);
+            if (!empty($incomingCombos) && is_array($incomingCombos)) {
+                $cartItem['is_combo'] = true;
+                $cartItem['combo_items'] = $incomingCombos;
+            }
+            $cartItems[] = $cartItem;
         }
 
         // Find existing cart by session_id or phone
@@ -137,6 +145,8 @@ class OrderController extends Controller
             if (is_string($productId) && preg_match('/^(\d+)-package-(\d+)$/', $productId, $matches)) {
                 $productId = $matches[1];
                 $packageId = $packageId ?? $matches[2];
+            } elseif (is_string($productId) && preg_match('/^(\d+)-combo-/', $productId, $matches)) {
+                $productId = $matches[1];
             }
             $sku       = $item['sku'] ?? ($attr['sku'] ?? null);
             $variant   = null;
@@ -184,6 +194,12 @@ class OrderController extends Controller
             }
 
             $product = $productId ? Product::find($productId) : null;
+            $isComboProduct = $product && $product->isCombo();
+            if ($isComboProduct) {
+                $variant = null;
+                $attributeIds = [];
+            }
+
             $itemCode = $variant ? ($variant->variant_code ?: $variant->variant_sku)
                     : ($product ? ($product->product_code ?: $sku) : ($item['item_code'] ?? $sku));
             if (!$sku && $product) {
@@ -204,7 +220,7 @@ class OrderController extends Controller
                 ? (float) $product->product_cost
                 : ($unitPrice * 0.75);
 
-            SaleItem::create([
+            $saleItem = SaleItem::create([
                 'sale_id'        => $sale->id,
                 'product_id'     => $productId,
                 'package_id'     => $package ? $package->id : null,
@@ -216,6 +232,52 @@ class OrderController extends Controller
                 'purchase_price' => $purchasePrice,
                 'attributes'     => !empty($attributeIds) ? json_encode(array_values(array_map('strval', $attributeIds))) : null,
             ]);
+
+            // Sync combo child product variant selections if supplied by API client
+            $incomingCombos = $item['combo_variants'] ?? $item['combo_items'] ?? $item['combo_products'] ?? ($attr['combo_variants'] ?? $attr['combo_items'] ?? null);
+            if ($product && $product->isCombo() && is_array($incomingCombos) && !empty($incomingCombos)) {
+                $comboVariantMap = [];
+                foreach ($incomingCombos as $cKey => $cVal) {
+                    if (!is_array($cVal)) continue;
+                    $cProdId = (int) ($cVal['product_id'] ?? $cKey);
+                    if (!$cProdId) continue;
+
+                    $cVariantId = !empty($cVal['variant_id']) ? (int) $cVal['variant_id'] : null;
+                    $cSku = $cVal['variant_sku'] ?? $cVal['combo_sku'] ?? $cVal['sku'] ?? null;
+                    $cCode = $cVal['variant_code'] ?? $cVal['item_code'] ?? null;
+                    $cAttrs = $cVal['attribute_item_ids'] ?? ($cVal['attributes'] ?? ($cVal['variant_value'] ?? null));
+
+                    if (is_array($cAttrs)) {
+                        $cAttrs = array_values(array_filter(array_map('strval', $cAttrs), 'is_numeric'));
+                        sort($cAttrs);
+                    }
+
+                    if ((!$cAttrs || !$cCode) && ($cVariantId || $cSku)) {
+                        $cVariantQuery = ProductAttribute::where('product_id', $cProdId);
+                        if ($cVariantId) {
+                            $cVariant = $cVariantQuery->find($cVariantId);
+                        } else {
+                            $cVariant = $cVariantQuery->where(function ($q) use ($cSku) {
+                                $q->where('variant_sku', $cSku)->orWhere('variant_code', $cSku);
+                            })->first();
+                        }
+                        if ($cVariant) {
+                            $cAttrs = $cAttrs ?: $cVariant->attribute_item_ids;
+                            $cSku = $cSku ?: $cVariant->variant_sku;
+                            $cCode = $cCode ?: $cVariant->variant_code;
+                        }
+                    }
+
+                    $comboVariantMap[$cProdId] = [
+                        'attributes'   => $cAttrs,
+                        'variant_sku'  => $cSku,
+                        'variant_code' => $cCode,
+                    ];
+                }
+                if (!empty($comboVariantMap)) {
+                    $saleItem->syncComboProducts($comboVariantMap);
+                }
+            }
         }
 
         // 4. Assign Employee (if available)

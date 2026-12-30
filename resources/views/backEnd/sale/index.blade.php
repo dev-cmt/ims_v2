@@ -19,6 +19,7 @@
     $total_return = $data['total_return'] ?? [];
     $total_return_received = $data['total_return_received'] ?? [];
     $total_exchange = $data['total_exchange'] ?? [];
+    $combo_attributes = $data['combo_attributes'] ?? collect();
 
     $sources = ['direct', 'incomplete', 'whatsapp', 'page', 'call', 'instagram', 'office sale'];
 
@@ -50,6 +51,81 @@
         .tooltip-inner {
             text-align: left;
             white-space: break-spaces;
+        }
+
+        .sale-list-combo-summary {
+            display: flex;
+            flex-direction: column;
+            gap: 0.35rem;
+            margin-top: 0.35rem;
+            padding-left: 0.65rem;
+            border-left: 2px solid #f2c997;
+            font-size: 0.74rem;
+            line-height: 1.35;
+        }
+
+        .sale-list-combo-child {
+            display: flex;
+            flex-direction: column;
+            gap: 0.2rem;
+            padding: 0.25rem 0.45rem;
+            background: #fff8ef;
+            border: 1px solid #f5dfc2;
+            border-radius: 6px;
+        }
+
+        .sale-list-combo-title {
+            display: flex;
+            align-items: center;
+            gap: 0.35rem;
+            color: #9a520b;
+            font-weight: 500;
+        }
+
+        .sale-list-combo-title i {
+            color: #c97318;
+            font-size: 0.85rem;
+            flex-shrink: 0;
+        }
+
+        .sale-list-combo-name {
+            min-width: 0;
+            word-break: break-word;
+        }
+
+        .sale-list-combo-qty {
+            margin-left: auto;
+            padding: 0.05rem 0.38rem;
+            background: #fce8cf;
+            color: #9a520b;
+            border-radius: 999px;
+            font-size: 0.68rem;
+            font-weight: 600;
+            white-space: nowrap;
+        }
+
+        .sale-list-combo-attributes {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.25rem;
+            padding-left: 1.2rem;
+        }
+
+        .sale-list-combo-attr-chip {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.2rem;
+            padding: 0.08rem 0.4rem;
+            background: #ffffff;
+            border: 1px solid #eed2ae;
+            border-radius: 4px;
+            color: #a86419;
+            font-size: 0.68rem;
+        }
+
+        .sale-list-combo-attr-chip strong {
+            font-weight: 600;
+            color: #8c4d0a;
         }
 
         .call-btn {
@@ -697,21 +773,69 @@
                                         @if (count($item->sale_items) > 0)
                                             @foreach ($item->sale_items as $key => $product)
                                                 @if ($product->get_product)
+                                                   <?php
+                                                        $comboParts = $product->combo_items;
+                                                        if ($comboParts->isEmpty()) {
+                                                            $comboParts = $product->get_product->get_combo_products;
+                                                        }
+                                                        $comboIds = $product->get_product->combo_products;
+                                                        if (is_string($comboIds)) {
+                                                            $comboIds = json_decode($comboIds, true) ?? [];
+                                                        }
+                                                        $isComboProduct = $comboParts->isNotEmpty() || !empty($comboIds);
+                                                    ?>
                                                     @if ($product->is_exchange_product == 1)
                                                         <small class="badge bg-danger rounded-pill" style="padding: 0.15rem 0.25rem;">R</small>
                                                     @endif
 
                                                     <div class="d-flex gap-2 {{ $key == 0 ? 'mb-2' : '' }}">
                                                         <div>
+                                                            <?php
+                                                                $productImage = $product->get_product->thumbnail ?: $product->get_product->image;
+                                                            ?>
                                                             <img class="show-img"
-                                                                data-img="{{ $product->get_product ? asset($product->get_product->image) : '' }}"
+                                                                data-img="{{ $productImage ? asset($productImage) : asset('backEnd/assets/images/no_image.png') }}"
                                                                 style="width: 50px;height: 50px;border-radius: 3px;cursor: pointer"
-                                                                src="{{ $product->get_product ? asset($product->get_product->image) : '' }}"
+                                                                src="{{ $productImage ? asset($productImage) : asset('backEnd/assets/images/no_image.png') }}"
                                                                 alt="" loading="lazy">
                                                         </div>
                                                         <div>
                                                             <span class="text-danger fw-bold">{{ $product->quantity }}</span>
-                                                            x {{ $product->get_product->name }}
+                                                            x {{ $isComboProduct ? 'Combo Product' : $product->get_product->name }}
+                                                            @if ($isComboProduct && $comboParts->isNotEmpty())
+                                                                <div class="sale-list-combo-summary">
+                                                                    @foreach ($comboParts as $comboPart)
+                                                                        @if ($comboPart->product)
+                                                                            <?php
+                                                                                $comboAttributeIds = is_array($comboPart->attributes)
+                                                                                    ? $comboPart->attributes
+                                                                                    : (json_decode($comboPart->attributes ?? '[]', true) ?? []);
+                                                                                $selectedComboAttributes = $combo_attributes
+                                                                                    ->whereIn('id', is_array($comboAttributeIds) ? $comboAttributeIds : [])
+                                                                                    ->groupBy(function ($attributeItem) {
+                                                                                        return optional($attributeItem->attribute)->name ?? 'Attribute';
+                                                                                    });
+                                                                            ?>
+                                                                            <div class="sale-list-combo-child">
+                                                                                <div class="sale-list-combo-title">
+                                                                                    <i class="ti ti-gift"></i>
+                                                                                    <span class="sale-list-combo-name">{{ $comboPart->product->name }}</span>
+                                                                                    <span class="sale-list-combo-qty">× {{ $comboPart->quantity ?? $product->quantity }}</span>
+                                                                                </div>
+                                                                                @if ($selectedComboAttributes->isNotEmpty())
+                                                                                    <div class="sale-list-combo-attributes">
+                                                                                        @foreach ($selectedComboAttributes as $attributeName => $items)
+                                                                                            <span class="sale-list-combo-attr-chip">
+                                                                                                <strong>{{ $attributeName }}:</strong> {{ $items->pluck('name')->implode(', ') }}
+                                                                                            </span>
+                                                                                        @endforeach
+                                                                                    </div>
+                                                                                @endif
+                                                                            </div>
+                                                                        @endif
+                                                                    @endforeach
+                                                                </div>
+                                                            @endif
                                                             @if ($product->package)
                                                                 <br><small class="badge bg-info-transparent text-info">Package: {{ $product->package->package_name }} ({{ (int) ($product->item_out ?: 1) }} pcs)</small>
                                                             @endif

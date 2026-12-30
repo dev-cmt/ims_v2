@@ -74,7 +74,12 @@
                                         @php
                                             $pkgId = $abandoned_item['package_id'] ?? $abandoned_item['product_package_id'] ?? ($abandoned_item['attributes']['package_id'] ?? null);
                                             $pkgObj = $pkgId ? \App\Models\ProductPackage::find($pkgId) : null;
+                                            $comboItems = $abandoned_item['combo_items'] ?? $abandoned_item['combo_variants'] ?? $abandoned_item['attributes']['combo_items'] ?? $abandoned_item['attributes']['combo_variants'] ?? [];
+                                            $isCombo = filter_var($abandoned_item['is_combo'] ?? $abandoned_item['attributes']['is_combo'] ?? false, FILTER_VALIDATE_BOOLEAN) || (is_array($comboItems) && !empty($comboItems));
                                         @endphp
+                                        @if ($isCombo)
+                                            <span class="badge bg-primary ms-1">Combo</span>
+                                        @endif
                                         @if($pkgObj)
                                             <small class="fw-bold text-success">
                                                 Package: {{ $pkgObj->package_name }} ({{ max(1, (int) ($pkgObj->pkg_stock_out ?? 1)) }} pcs)
@@ -83,29 +88,54 @@
 
                                         @if (!empty($abandoned_item['attributes']) && is_array($abandoned_item['attributes']))
                                             @php
-                                                $hiddenAttributes = ['sku', 'variant', 'variant_value', 'slug', 'image', 'package_id', 'package_name'];
+                                                $hiddenAttributes = ['sku', 'variant', 'variant_value', 'slug', 'image', 'package_id', 'package_name', 'combo_items', 'combo_variants', 'combo_products', 'is_combo'];
                                                 $displayAttributes = collect($abandoned_item['attributes'])
                                                     ->reject(function ($value, $name) use ($hiddenAttributes) {
-                                                        return $value === null || in_array(strtolower($name), $hiddenAttributes, true);
+                                                        return $value === null || is_array($value) || is_object($value) || in_array(strtolower($name), $hiddenAttributes, true);
                                                     });
 
-                                                if ($displayAttributes->isEmpty() && !empty($abandoned_item['attributes']['variant_value'])) {
+                                                if ($displayAttributes->isEmpty() && !empty($abandoned_item['attributes']['variant_value']) && is_string($abandoned_item['attributes']['variant_value'])) {
                                                     $attributeItemIds = array_filter(array_map('trim', explode(',', $abandoned_item['attributes']['variant_value'])));
                                                     $displayAttributes = \App\Models\AttributeItem::with('attribute')
                                                         ->whereIn('id', $attributeItemIds)
                                                         ->get()
                                                         ->mapWithKeys(function ($attributeItem) {
-                                                            return [$attributeItem->attribute->name => $attributeItem->name];
+                                                            return [optional($attributeItem->attribute)->name ?? 'Attribute' => $attributeItem->name];
                                                         });
                                                 }
+
                                             @endphp
                                             @if ($displayAttributes->isNotEmpty())
-                                            <small class="fw-bold text-primary">
-                                                @foreach ($displayAttributes as $variant => $variantItem)
-                                                    {{ $variant }}: {{ $variantItem }}@if(!$loop->last), @endif
-                                                @endforeach
-                                            </small>
-                                            <br>
+                                                <small class="fw-bold text-primary">
+                                                    @foreach ($displayAttributes as $variant => $variantItem)
+                                                        {{ $variant }}: {{ is_array($variantItem) ? implode(', ', array_filter($variantItem, 'is_scalar')) : $variantItem }}@if(!$loop->last), @endif
+                                                    @endforeach
+                                                </small>
+                                                <br>
+                                            @endif
+                                            @if (!empty($comboItems) && is_array($comboItems))
+                                                <div class="ps-2 border-start border-2 border-info mt-1">
+                                                    @foreach ($comboItems as $ci)
+                                                        @if (is_array($ci))
+                                                            @php
+                                                                $ciName = $ci['name'] ?? optional(\App\Models\Product::find($ci['product_id'] ?? null))->name ?? 'Combo Item';
+                                                                $ciVariantText = $ci['variant_text'] ?? null;
+                                                                if (!$ciVariantText && !empty($ci['attribute_item_ids']) && is_array($ci['attribute_item_ids'])) {
+                                                                    $ciVariantText = \App\Models\AttributeItem::with('attribute')
+                                                                        ->whereIn('id', $ci['attribute_item_ids'])
+                                                                        ->get()
+                                                                        ->map(fn ($ai) => (optional($ai->attribute)->name ? $ai->attribute->name . ': ' : '') . $ai->name)
+                                                                        ->implode(', ');
+                                                                }
+                                                            @endphp
+                                                            <small class="d-block text-muted"> &bull; {{ $ciName }}
+                                                                @if ($ciVariantText)
+                                                                    <span class="text-primary fw-semibold">({{ $ciVariantText }})</span>
+                                                                @endif
+                                                            </small>
+                                                        @endif
+                                                    @endforeach
+                                                </div>
                                             @endif
                                         @endif
                                     @endif

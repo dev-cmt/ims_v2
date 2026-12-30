@@ -38,7 +38,7 @@ class ProductComboController extends Controller
     {
         $categories      = Category::with('children')->where('status', 1)->get();
         $stores          = DB::table('stores')->where('status', 1)->get();
-        $allProducts     = Product::where('status', 1)->where('has_variant', false)->whereNull('combo_products')->get();
+        $allProducts     = Product::with('get_product_attributes')->where('status', 1)->whereNull('combo_products')->get();
         $relatedProducts = Product::withoutGlobalScopes()->whereNull('combo_products')->where('parent_id', null)->select('id', 'name')->get();
 
         return view('backEnd.products-combo.create', compact('categories', 'stores', 'allProducts', 'relatedProducts'));
@@ -130,7 +130,7 @@ class ProductComboController extends Controller
         $product         = Product::findOrFail($id);
         $categories      = Category::with('children')->where('status', 1)->get();
         $stores          = DB::table('stores')->where('status', 1)->get();
-        $allProducts     = Product::where('id', '!=', $id)->where('has_variant', false)->whereNull('combo_products')->get();
+        $allProducts     = Product::with('get_product_attributes')->where('id', '!=', $id)->whereNull('combo_products')->get();
         $relatedProducts = Product::withoutGlobalScopes()->where('id', '!=', $id)->whereNull('combo_products')->where('parent_id', null)->select('id', 'name')->get();
 
         return view('backEnd.products-combo.edit', compact(

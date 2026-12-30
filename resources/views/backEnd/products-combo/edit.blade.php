@@ -81,9 +81,19 @@
                                     $selectedCombos = $product->get_combo_products->pluck('product_id')->toArray();
                                 @endphp
                                 @foreach ($allProducts->whereNull('combo_products') as $prod)
-                                    <option value="{{ $prod->id }}" data-sale_price="{{ $prod->sale_price }}"
+                                    @php
+                                        $comboDefaultPrice = $prod->sale_price > 0
+                                            ? $prod->sale_price
+                                            : ($prod->regular_price > 0
+                                                ? $prod->regular_price
+                                                : (optional($prod->get_product_attributes->first())->variant_price ?? 0));
+                                        $isVariantProd = !empty($prod->has_variant) || $prod->get_product_attributes->isNotEmpty();
+                                    @endphp
+                                    <option value="{{ $prod->id }}"
+                                        data-sale_price="{{ $comboDefaultPrice }}"
+                                        data-has-variant="{{ $isVariantProd ? 1 : 0 }}"
                                         {{ in_array($prod->id, $selectedCombos) ? 'selected' : '' }}>
-                                        {{ $prod->name }}
+                                        {{ $prod->name }}{{ $isVariantProd ? ' (Variant)' : '' }}
                                     </option>
                                 @endforeach
                             </select>
@@ -188,6 +198,9 @@
                                 <tr data-id="{{ $combo->product_id }}">
                                     <td>
                                         {{ $combo->product->name ?? 'N/A' }}
+                                        @if ($combo->product && (!empty($combo->product->has_variant) || $combo->product->get_product_attributes->isNotEmpty()))
+                                            <span class="badge bg-info-transparent ms-1">Variant</span>
+                                        @endif
                                         <input type="hidden" name="combo_product_id[]" value="{{ $combo->product_id }}">
                                     </td>
                                     <td>

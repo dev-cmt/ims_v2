@@ -135,7 +135,11 @@ class AppController extends Controller
         $storeResult = $this->resolveStore($storeId);
         if ($storeResult instanceof JsonResponse) return $storeResult;
 
-        $query = Product::with(['get_product_attributes', 'get_package'])
+        $query = Product::with([
+                'get_product_attributes',
+                'get_package',
+                'get_combo_products.product.get_product_attributes',
+            ])
             ->where(function ($q) use ($storeId) {
                 $q->whereJsonContains('store_ids', $storeId)
                 ->orWhereJsonContains('store_ids', (string) $storeId);
@@ -168,8 +172,28 @@ class AppController extends Controller
         // Batch load purchase items to calculate stock flow efficiently
         $allProductIds = $products->pluck('id')->all();
         $parentIds     = array_filter($products->pluck('parent_id')->all());
-        $childIds      = Product::whereIn('parent_id', $allProductIds)->pluck('id')->all();
-        $allIds        = array_unique(array_merge($allProductIds, $parentIds, $childIds));
+        $comboChildIds = [];
+        foreach ($products as $prod) {
+            if ($prod->get_combo_products && $prod->get_combo_products->isNotEmpty()) {
+                foreach ($prod->get_combo_products as $combo) {
+                    if ($combo->product_id) {
+                        $comboChildIds[] = (int) $combo->product_id;
+                    }
+                    if ($combo->product && $combo->product->parent_id) {
+                        $comboChildIds[] = (int) $combo->product->parent_id;
+                    }
+                }
+            } elseif (!empty($prod->combo_products)) {
+                $decoded = is_array($prod->combo_products) ? $prod->combo_products : (json_decode($prod->combo_products, true) ?? []);
+                foreach ((array) $decoded as $cid) {
+                    if (is_numeric($cid)) {
+                        $comboChildIds[] = (int) $cid;
+                    }
+                }
+            }
+        }
+        $childIds      = Product::whereIn('parent_id', array_unique(array_merge($allProductIds, $comboChildIds)))->pluck('id')->all();
+        $allIds        = array_unique(array_merge($allProductIds, $parentIds, $comboChildIds, $childIds));
 
         $purchaseItemsGrouped = PurchaseItem::whereIn('product_id', $allIds)
             ->get(['product_id', 'item_code', 'sku', 'quantity'])
@@ -337,7 +361,147 @@ class AppController extends Controller
             }
         }
 
+        // Format combo items (including variant-type child products & their variants/stock)
+        $comboItems = [];
+        $comboEntries = $product->get_combo_products;
+        if ($comboEntries && $comboEntries->isNotEmpty()) {
+            foreach ($comboEntries as $combo) {
+                $child = $combo->product;
+                if (!$child) continue;
+
+                $formattedChild = $this->formatComboChildProduct($child, $purchaseItemsGrouped);
+                $comboItems[] = array_merge($formattedChild, [
+                    'combo_row_id'   => $combo->id,
+                    'combo_product_id' => $product->id,
+                    'sale_price'     => (float) ($combo->sale_price > 0 ? $combo->sale_price : $formattedChild['sale_price']),
+                    'discount_price' => (float) ($combo->discount_price > 0 ? $combo->discount_price : $formattedChild['sale_price']),
+                ]);
+            }
+        } elseif (!empty($product->combo_products)) {
+            $decodedIds = is_array($product->combo_products) ? $product->combo_products : (json_decode($product->combo_products, true) ?? []);
+            $decodedIds = array_values(array_filter((array) $decodedIds, 'is_numeric'));
+            if (!empty($decodedIds)) {
+                $legacyChildren = Product::with('get_product_attributes')->whereIn('id', $decodedIds)->get();
+                foreach ($legacyChildren as $child) {
+                    $formattedChild = $this->formatComboChildProduct($child, $purchaseItemsGrouped);
+                    $comboItems[] = array_merge($formattedChild, [
+                        'combo_product_id' => $product->id,
+                        'discount_price'   => (float) $formattedChild['sale_price'],
+                    ]);
+                }
+            }
+        }
+
+        if (!empty($comboItems)) {
+            $product->setAttribute('is_combo', true);
+            $product->setAttribute('combo_items', $comboItems);
+
+            // Compute available combo stock as minimum across child products
+            $childStocks = array_map(function ($ci) {
+                $out = max(1, (int) ($ci['stock_out'] ?? 1));
+                return (int) floor(max(0, (int) ($ci['total_stock'] ?? 0)) / $out);
+            }, $comboItems);
+            $product->total_stock = !empty($childStocks) ? max(0, min($childStocks)) : 0;
+        } else {
+            $product->setAttribute('is_combo', false);
+            $product->setAttribute('combo_items', []);
+        }
+
         return $product;
+    }
+
+    /**
+     * Format a child product belonging to a combo, including its variants,
+     * resolved attribute groups, images, and PurchaseItem-derived stock.
+     */
+    private function formatComboChildProduct(Product $child, $purchaseItemsGrouped = null): array
+    {
+        $attrImages = ProductAttributeImage::where('product_id', $child->id)->pluck('image', 'attribute_item_id');
+        $resolvedAttributes = $this->resolveAttributes($child);
+
+        $childImage = $child->image ? $this->formatImageUrl($child->image) : null;
+        $childThumb = $child->thumbnail ? $this->formatImageUrl($child->thumbnail) : null;
+
+        $relatedIds = array_merge([$child->id], $child->parent_id ? [$child->parent_id] : []);
+        $items = collect();
+        if ($purchaseItemsGrouped) {
+            foreach ($relatedIds as $rId) {
+                $items = $items->concat($purchaseItemsGrouped->get($rId, collect()));
+            }
+        }
+
+        $variants = [];
+        $totalStock = 0;
+
+        if ($child->get_product_attributes && $child->get_product_attributes->isNotEmpty()) {
+            foreach ($child->get_product_attributes as $variant) {
+                $itemIds = is_string($variant->attribute_item_ids)
+                    ? (json_decode($variant->attribute_item_ids, true) ?? [])
+                    : (array) $variant->attribute_item_ids;
+
+                $variantRawImage = $variant->variant_image;
+                if (!$variantRawImage && !empty($itemIds)) {
+                    foreach ($itemIds as $itemId) {
+                        if ($attrImages->has($itemId)) {
+                            $variantRawImage = $attrImages->get($itemId);
+                            break;
+                        }
+                    }
+                }
+
+                $formattedVariantImage = $variantRawImage
+                    ? $this->formatImageUrl($variantRawImage)
+                    : $childImage;
+
+                if ($purchaseItemsGrouped) {
+                    $vStock = (int) $items->filter(function ($pi) use ($variant) {
+                        if ($variant->variant_code && $pi->item_code === $variant->variant_code) return true;
+                        if ($variant->variant_sku && $pi->sku === $variant->variant_sku) return true;
+                        return false;
+                    })->sum('quantity');
+                } else {
+                    $vStock = (int) $variant->purchase_stock;
+                }
+
+                $vStock = max(0, $vStock);
+                $totalStock += $vStock;
+
+                $variants[] = [
+                    'id'                      => $variant->id,
+                    'product_id'              => $variant->product_id,
+                    'attribute_item_ids'      => $variant->attribute_item_ids,
+                    'variant_sku'             => $variant->variant_sku,
+                    'variant_code'            => $variant->variant_code,
+                    'item_code'               => $variant->variant_code ?: $variant->variant_sku,
+                    'variant_price'           => (float) $variant->variant_price,
+                    'variant_wholesale_price' => (float) ($variant->variant_wholesale_price ?? 0),
+                    'image'                   => $formattedVariantImage,
+                    'variant_image'           => $formattedVariantImage,
+                    'variant_stock'           => $vStock,
+                ];
+            }
+        } else {
+            $totalStock = $purchaseItemsGrouped
+                ? max(0, (int) $items->sum('quantity'))
+                : max(0, (int) PurchaseItem::whereIn('product_id', $relatedIds)->sum('quantity'));
+        }
+
+        return [
+            'product_id'             => $child->id,
+            'name'                   => $child->name,
+            'slug'                   => $child->slug,
+            'sku'                    => $child->sku,
+            'product_code'           => $child->product_code,
+            'image'                  => $childImage,
+            'thumbnail'              => $childThumb,
+            'has_variant'            => (bool) ($child->has_variant || !empty($variants)),
+            'regular_price'          => (float) $child->regular_price,
+            'sale_price'             => (float) $child->sale_price,
+            'stock_out'              => max(1, (int) ($child->stock_out ?? 1)),
+            'total_stock'            => max(0, $totalStock),
+            'attributes'             => $resolvedAttributes,
+            'get_product_attributes' => $variants,
+        ];
     }
 
     /**

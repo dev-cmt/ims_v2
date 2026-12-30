@@ -9,6 +9,16 @@
         .pathao_block {
             display: none;
         }
+        .sale-combo-header { display: flex; align-items: center; gap: .5rem; }
+        .sale-combo-image { width: 54px; height: 54px; object-fit: cover; border: 1px solid #e5e7eb; border-radius: .5rem; }
+        .sale-combo-list { display: grid; gap: .5rem; margin-top: .75rem; }
+        .sale-combo-item { display: flex; align-items: flex-start; gap: .75rem; padding: .5rem .65rem; border: 1px solid #d7e2f0; border-radius: .5rem; }
+        .sale-combo-item-details { flex: 1; min-width: 0; }
+        .sale-combo-item-title { display: flex; align-items: center; gap: .5rem; padding-bottom: .4rem; border-bottom: 1px solid #e5edf6; }
+        .sale-combo-attribute { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; margin-top: .45rem; }
+        .sale-combo-options { display: flex; flex-wrap: wrap; gap: .35rem; }
+        .sale-combo-options .btn { margin: 0; }
+        .sale-combo-qty { width: 70px; flex: 0 0 70px; }
     </style>
 @endsection
 @php
@@ -73,7 +83,11 @@
                                     <select id="product-select" class="form-select select2">
                                         <option value="">--Select Product--</option>
                                         @foreach($products as $product)
-                                            <option value="{{ $product->id }}">{{ $product->name }}</option>
+                                            @php
+                                                $isComboOption = ($product->get_combo_products && $product->get_combo_products->isNotEmpty()) || !empty($product->combo_products);
+                                                $comboHasVarOption = $isComboOption && $product->get_combo_products->contains(fn($c) => $c->product && (!empty($c->product->has_variant) || $c->product->get_product_attributes->isNotEmpty()));
+                                            @endphp
+                                            <option value="{{ $product->id }}">{{ $product->name }}{{ $isComboOption ? ($comboHasVarOption ? ' [Combo - Variant]' : ' [Combo]') : '' }}</option>
                                         @endforeach
                                     </select>
                                 </div>
@@ -99,18 +113,67 @@
                                                 @endphp
 
                                                 @if($product)
+                                                    @php
+                                                        $comboChildren = collect();
+                                                        $hasComboVariant = false;
+                                                        $comboFromRel = $product->get_combo_products ? $product->get_combo_products->pluck('product')->filter() : collect();
+                                                        $comboIdsRaw = $product->combo_products;
+                                                        if (is_string($comboIdsRaw)) {
+                                                            $decodedCombo = json_decode($comboIdsRaw, true);
+                                                            if (is_string($decodedCombo)) {
+                                                                $decodedCombo = json_decode($decodedCombo, true);
+                                                            }
+                                                            $comboIdsRaw = is_array($decodedCombo) ? $decodedCombo : [];
+                                                        }
+                                                        $comboIds = array_values(array_filter((array) $comboIdsRaw, 'is_numeric'));
+
+                                                        if ($comboFromRel->isNotEmpty()) {
+                                                            $comboChildren = $comboFromRel;
+                                                            $missingIds = array_diff($comboIds, $comboFromRel->pluck('id')->all());
+                                                            if (!empty($missingIds)) {
+                                                                $comboChildren = $comboChildren->concat(
+                                                                    \App\Models\Product::with(['get_product_attributes', 'parent.get_product_attributes'])->whereIn('id', $missingIds)->get()
+                                                                );
+                                                            }
+                                                        } elseif (!empty($comboIds)) {
+                                                            $comboChildren = \App\Models\Product::with(['get_product_attributes', 'parent.get_product_attributes'])->whereIn('id', $comboIds)->get();
+                                                        }
+                                                        foreach ($comboChildren as $cc) {
+                                                            $ccAttrSource = ($cc->get_product_attributes && $cc->get_product_attributes->isNotEmpty())
+                                                                ? $cc
+                                                                : (($cc->parent && $cc->parent->get_product_attributes && $cc->parent->get_product_attributes->isNotEmpty()) ? $cc->parent : null);
+                                                            if (!empty($cc->has_variant) || $ccAttrSource) {
+                                                                $hasComboVariant = true;
+                                                                break;
+                                                            }
+                                                        }
+                                                        $savedComboItems = $sale_item->combo_items ? $sale_item->combo_items->keyBy('product_id') : collect();
+                                                    @endphp
                                                     <tr data-product-id="{{ $product->id }}"
                                                         data-has-variant="{{ $product->has_variant }}"
                                                         data-has-package="{{ $product->has_package ? 1 : 0 }}"
+                                                        data-has-combo-variant="{{ $hasComboVariant ? 1 : 0 }}"
                                                         data-main-price="{{ $product->sale_price > 0 ? $product->sale_price : $product->regular_price }}"
                                                         data-wholesale-price="{{ $product->wholesale_price ?? '' }}"
                                                         data-min-wholesale-qty="{{ $product->min_wholesale_qty ?? 1 }}">
                                                         {{-- Crucial: Pass the index as the row_id --}}
                                                         <input type="hidden" name="row_ids[]" value="{{ $index }}">
+                                                        <input type="hidden" name="sale_item_id[]" value="{{ $sale_item->id }}">
                                                         <input type="hidden" name="product_id[]" value="{{ $product->id }}">
 
                                                         <td class="text-left">
-                                                            <b>{{ Str::limit($product->name, 45) }}</b>
+                                                            @if($comboChildren->isNotEmpty())
+                                                                <div class="sale-combo-header">
+                                                                    <img src="{{ $product->thumbnail ? asset($product->thumbnail) : ($product->image ? asset($product->image) : asset('backEnd/assets/images/no_image.png')) }}"
+                                                                         alt="{{ $product->name }}" class="sale-combo-image">
+                                                                    <div>
+                                                                        <b>{{ Str::limit($product->name, 45) }}</b>
+                                                                        <span class="badge bg-info-transparent ms-1">Combo Product</span>
+                                                                    </div>
+                                                                </div>
+                                                            @else
+                                                                <b>{{ Str::limit($product->name, 45) }}</b>
+                                                            @endif
                                                             @if($product->wholesale_price && !empty($sale->is_wholesale))
                                                                 <br><small class="text-success"><i class="ti ti-percentage"></i> Wholesale: {{ number_format($product->wholesale_price, 2) }}
                                                                     @if(($product->min_wholesale_qty ?? 1) > 1)(min {{ $product->min_wholesale_qty }})@endif
@@ -155,6 +218,70 @@
                                                                         </div>
                                                                     @endforeach
                                                                 @endforeach
+                                                            @endif
+
+                                                            @if($comboChildren->isNotEmpty())
+                                                                <div class="sale-combo-list">
+                                                                    @foreach($comboChildren as $child)
+                                                                        @php
+                                                                            $childAttrSource = ($child->get_product_attributes && $child->get_product_attributes->isNotEmpty())
+                                                                                ? $child
+                                                                                : (($child->parent && $child->parent->get_product_attributes && $child->parent->get_product_attributes->isNotEmpty()) ? $child->parent : $child);
+                                                                            $childVariants = $childAttrSource->variantItems();
+                                                                            $childHasVariant = $childVariants->isNotEmpty();
+                                                                            $savedCombo = $savedComboItems->get($child->id);
+                                                                            $savedComboAttrIds = $savedCombo && $savedCombo->attributes
+                                                                                ? (json_decode($savedCombo->attributes, true) ?? [])
+                                                                                : [];
+                                                                            if (empty($savedComboAttrIds) && $savedCombo && ($savedCombo->combo_sku || $savedCombo->item_code)) {
+                                                                                $matchedPa = $childAttrSource->get_product_attributes->first(function ($pa) use ($savedCombo) {
+                                                                                    return ($savedCombo->item_code && $pa->variant_code === $savedCombo->item_code)
+                                                                                        || ($savedCombo->combo_sku && $pa->variant_sku === $savedCombo->combo_sku);
+                                                                                });
+                                                                                if ($matchedPa && $matchedPa->attribute_item_ids) {
+                                                                                    $savedComboAttrIds = is_array($matchedPa->attribute_item_ids)
+                                                                                        ? $matchedPa->attribute_item_ids
+                                                                                        : (json_decode($matchedPa->attribute_item_ids, true) ?? []);
+                                                                                }
+                                                                            }
+                                                                            $savedComboAttrIds = is_array($savedComboAttrIds) ? array_map('strval', $savedComboAttrIds) : [];
+                                                                        @endphp
+                                                                        <div class="sale-combo-item">
+                                                                            <div class="sale-combo-item-details">
+                                                                                <div class="sale-combo-item-title">
+                                                                                    <i class="ti ti-gift text-primary"></i>
+                                                                                    <span>{{ Str::limit($child->name, 40) }}</span>
+                                                                                    <span class="badge bg-primary-transparent ms-auto">Combo item</span>
+                                                                                </div>
+                                                                            @if($childHasVariant)
+                                                                                @foreach($childVariants as $attr)
+                                                                                    <div class="sale-combo-attribute">
+                                                                                        <small class="text-muted">{{ $attr['attribute_name'] }}</small>
+                                                                                        <div class="sale-combo-options">
+                                                                                    @foreach($attr['values'] as $val)
+                                                                                        @php $comboInputID = 'combo_attr_' . $index . '_' . $child->id . '_' . $val['id']; @endphp
+                                                                                            <input type="radio"
+                                                                                                name="combo_attribute_choice[{{ $index }}][{{ $child->id }}][{{ $attr['attribute_id'] }}]"
+                                                                                                id="{{ $comboInputID }}"
+                                                                                                class="btn-check combo_attr_checkbox"
+                                                                                                data-product-id="{{ $product->id }}"
+                                                                                                data-combo-product-id="{{ $child->id }}"
+                                                                                                value="{{ $val['id'] }}"
+                                                                                                {{ in_array((string) $val['id'], $savedComboAttrIds) ? 'checked' : '' }}
+                                                                                                required>
+                                                                                            <label for="{{ $comboInputID }}" class="btn btn-outline-primary btn-sm">{{ $val['name'] }}</label>
+                                                                                    @endforeach
+                                                                                        </div>
+                                                                                    </div>
+                                                                                @endforeach
+                                                                            @endif
+                                                                            </div>
+                                                                            <div class="sale-combo-qty">
+                                                                                <input type="number" class="form-control form-control-sm" value="{{ $sale_item->quantity ?? 1 }}" min="1" disabled aria-label="{{ $child->name }} quantity">
+                                                                            </div>
+                                                                        </div>
+                                                                    @endforeach
+                                                                </div>
                                                             @endif
                                                         </td>
 
@@ -577,6 +704,7 @@
                         $('.no-product').hide();
                         let $newRow = $(html);
                         $newRow.find('.qty').val(r.qty);
+                        $newRow.find('.sale-combo-qty input').val(r.qty);
                         let price = parseFloat($newRow.find('.price').val()) || 0;
                         $newRow.find('.total_price').text((price * r.qty).toFixed(2));
                         $('#product-put').append($newRow);
@@ -736,6 +864,9 @@
             });
 
             $(document).on('input keyup change', '#shipping_cost, #discount, #paid', finalCalc);
+            $(document).on('input change', '.qty', function () {
+                $(this).closest('tr').find('.sale-combo-qty input').val(this.value);
+            });
 
             $(document).on('click', '.shipping_method', function () {
                 $('#shipping_cost').val($(this).data('amount'));
@@ -752,7 +883,8 @@
                     let pid = $(this).data('product-id');
                     let hasVariant = $(this).data('has-variant');
                     let hasPackage = $(this).data('has-package');
-                    if (pid == productId && hasVariant == 0 && hasPackage == 0) { exists = true; return false; }
+                    let hasComboVariant = $(this).data('has-combo-variant');
+                    if (pid == productId && hasVariant == 0 && hasPackage == 0 && hasComboVariant == 0) { exists = true; return false; }
                 });
                 if (exists) {
                     toastr.options = { positionClass: 'toast-top-center', timeOut: 2000 };

@@ -99,7 +99,7 @@ class IncompleteOrdersController extends Controller
                             continue;
                         }
 
-                        if (in_array(strtolower($attrName), ['sku', 'variant', 'slug', 'image', 'package_id'], true)) {
+                        if (is_array($attrValue) || is_object($attrValue) || in_array(strtolower($attrName), ['sku', 'variant', 'slug', 'image', 'package_id', 'package_name', 'combo_items', 'combo_variants', 'combo_products'], true)) {
                             continue;
                         }
 
@@ -151,7 +151,7 @@ class IncompleteOrdersController extends Controller
                         ? (($package->pkg_sale_price > 0) ? (float) $package->pkg_sale_price : (float) ($package->pkg_regular_price ?? 0))
                         : 0);
 
-                SaleItem::create([
+                $saleItem = SaleItem::create([
                     'sale_id'        => $sale->id,
                     'product_id'     => $item['product_id'],
                     'package_id'     => $package ? $package->id : null,
@@ -163,6 +163,25 @@ class IncompleteOrdersController extends Controller
                     'unit_price'     => $unitPrice,         // $product->sale_price,
                     'attributes'     => !empty($variantAttrIds) ? json_encode($variantAttrIds) : null,
                 ]);
+
+                // Sync combo child variant selections from abandoned cart if present
+                $incomingCombos = $item['combo_items']
+                    ?? $item['combo_variants']
+                    ?? ($item['attributes']['combo_items'] ?? ($item['attributes']['combo_variants'] ?? null));
+                if (is_array($incomingCombos) && !empty($incomingCombos)) {
+                    $comboVariantMap = [];
+                    foreach ($incomingCombos as $ci) {
+                        if (!is_array($ci) || empty($ci['product_id'])) continue;
+                        $comboVariantMap[(int) $ci['product_id']] = [
+                            'attributes'   => $ci['attribute_item_ids'] ?? ($ci['attributes'] ?? null),
+                            'variant_sku'  => $ci['variant_sku'] ?? ($ci['combo_sku'] ?? null),
+                            'variant_code' => $ci['variant_code'] ?? ($ci['item_code'] ?? null),
+                        ];
+                    }
+                    if (!empty($comboVariantMap)) {
+                        $saleItem->syncComboProducts($comboVariantMap);
+                    }
+                }
             }
 
             /* ---------- UPDATE Sales IMS ---------- */
@@ -246,7 +265,7 @@ class IncompleteOrdersController extends Controller
                         continue;
                     }
 
-                    if (in_array(strtolower($attrName), ['sku', 'variant', 'slug', 'image'], true)) {
+                    if (is_array($attrValue) || is_object($attrValue) || in_array(strtolower($attrName), ['sku', 'variant', 'slug', 'image', 'package_id', 'package_name', 'combo_items', 'combo_variants', 'combo_products'], true)) {
                         continue;
                     }
 

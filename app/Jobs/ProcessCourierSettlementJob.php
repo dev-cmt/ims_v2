@@ -5,9 +5,11 @@ namespace App\Jobs;
 use App\Models\Sale;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
@@ -90,10 +92,29 @@ class ProcessCourierSettlementJob implements ShouldQueue
                     $update['due']  = 0;
                 }
 
-                $sale->update($update);
+                $this->updateSaleWithReconnect($sale, $update);
             } catch (\Throwable $e) {
                 Log::error("Courier Settlement Error [Sale #{$sale->id}]: " . $e->getMessage());
             }
         }
+    }
+
+    private function updateSaleWithReconnect(Sale $sale, array $update)
+    {
+        try {
+            $sale->update($update);
+            return;
+        } catch (QueryException $e) {
+            $errorInfo = $e->errorInfo ?? [];
+            $driverCode = (int)($errorInfo[1] ?? $e->getCode());
+            $sqlState = $errorInfo[0] ?? null;
+
+            if (!in_array($driverCode, [2006, 2013], true) && !in_array($sqlState, ['08S01', '08003', '08006'], true)) {
+                throw $e;
+            }
+        }
+
+        DB::reconnect($sale->getConnectionName());
+        $sale->update($update);
     }
 }

@@ -6,6 +6,7 @@ use App\Exports\CourierExport;
 use App\Http\Controllers\Controller;
 use App\Models\Courier;
 use App\Models\Customer;
+use App\Models\AttributeItem;
 use App\Models\Product;
 use App\Models\ProductAttribute;
 use App\Models\ProductPackage;
@@ -149,10 +150,35 @@ class SaleController extends Controller
         $data['sales'] = (clone $baseQuery)
             ->when($request->filled('status'), fn ($q) => $q->where('status', $request->status)
             )
-            ->with('get_store', 'sale_items.package', 'get_user')
+            ->with([
+                'get_store',
+                'sale_items.package',
+                'sale_items.get_product.get_combo_products.product',
+                'sale_items.combo_items.product',
+                'get_user',
+            ])
             ->orderByDesc('id')
             ->paginate($paginate)
             ->appends($request->all());
+
+        $comboAttributeIds = $data['sales']->getCollection()
+            ->flatMap(fn ($sale) => $sale->sale_items)
+            ->flatMap(fn ($saleItem) => $saleItem->combo_items)
+            ->flatMap(function ($comboItem) {
+                $ids = is_array($comboItem->attributes)
+                    ? $comboItem->attributes
+                    : (json_decode($comboItem->attributes ?? '[]', true) ?? []);
+
+                return is_array($ids) ? $ids : [];
+            })
+            ->filter(fn ($id) => is_numeric($id))
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values();
+
+        $data['combo_attributes'] = $comboAttributeIds->isEmpty()
+            ? collect()
+            : AttributeItem::with('attribute')->whereIn('id', $comboAttributeIds)->get()->keyBy('id');
 
         $data['duplicate_phones'] = DB::table('sales')
             ->whereNotNull('customer_phone')
@@ -171,7 +197,10 @@ class SaleController extends Controller
     public function create()
     {
         $data['stores'] = DB::table('stores')->where('status', 1)->pluck('name', 'id');
-        $data['products'] = Product::where('status', 1)->latest()->get();
+        $data['products'] = Product::with(['get_combo_products.product.get_product_attributes'])
+            ->where('status', 1)
+            ->latest()
+            ->get();
         $data['couriers'] = Courier::where('status', 1)->get();
         $data['employees'] = User::where('role_id', 4)->get();
         $data['wholesale_customers'] = Customer::where('is_wholesale', 1)->orderBy('name')->get(['id', 'name', 'email', 'phone', 'address', 'trade_license']);
@@ -309,7 +338,7 @@ class SaleController extends Controller
                         }
                     }
                     // 3. Simple Create
-                    SaleItem::create([
+                    $saleItem = SaleItem::create([
                         'sale_id'        => $sale->id,
                         'product_id'     => $productId,
                         'package_id'     => $package ? $package->id : null,
@@ -321,6 +350,29 @@ class SaleController extends Controller
                         'unit_price'     => $unit_price,
                         'attributes'     => $attributes,
                     ]);
+
+                    // 4. Sync combo child variant selections
+                    $comboChoices = $request->input("combo_attribute_choice.$rowIdentifier", []);
+                    if ($product->isCombo() && is_array($comboChoices) && !empty($comboChoices)) {
+                        $comboVariantMap = [];
+                        foreach ($comboChoices as $childId => $attrValues) {
+                            $idsArr = array_values(array_filter(is_array($attrValues) ? $attrValues : [$attrValues], 'is_numeric'));
+                            if (empty($idsArr)) continue;
+                            sort($idsArr);
+                            $attrJson = json_encode(array_map('strval', $idsArr), JSON_UNESCAPED_SLASHES);
+                            $childVariant = ProductAttribute::where('product_id', $childId)
+                                ->whereRaw('BINARY attribute_item_ids = ?', [$attrJson])
+                                ->first();
+                            $comboVariantMap[(int) $childId] = [
+                                'attributes'   => $childVariant ? $childVariant->attribute_item_ids : $attrJson,
+                                'variant_sku'  => $childVariant->variant_sku ?? null,
+                                'variant_code' => $childVariant->variant_code ?? null,
+                            ];
+                        }
+                        if (!empty($comboVariantMap)) {
+                            $saleItem->syncComboProducts($comboVariantMap);
+                        }
+                    }
                 }
             }
 
@@ -407,8 +459,17 @@ class SaleController extends Controller
 
     public function edit($id, Request $request)
     {
-        $data['sale'] = Sale::with(['sale_items.get_product.get_package', 'sale_items.package'])->find($id);
-        $data['products'] = Product::where('status', 1)->latest()->get();
+        $data['sale'] = Sale::with([
+            'sale_items.get_product.get_package',
+            'sale_items.get_product.get_combo_products.product.get_product_attributes',
+            'sale_items.get_product.get_combo_products.product.parent.get_product_attributes',
+            'sale_items.package',
+            'sale_items.combo_items.product',
+        ])->find($id);
+        $data['products'] = Product::with(['get_combo_products.product.get_product_attributes'])
+            ->where('status', 1)
+            ->latest()
+            ->get();
         // $data['products_id'] = Product::where('id', 262)->get();
         //dd($data['products']);
         $data['couriers'] = Courier::where('status', 1)->get();
@@ -603,23 +664,66 @@ class SaleController extends Controller
                         }
                     }
 
-                    // 3. updateOrCreate logic
-                    $saleItem = SaleItem::updateOrCreate(
-                        [
-                            'sale_id'    => $sale->id,
-                            'product_id' => $productId,
-                            'attributes' => $attributes,
-                            'package_id' => $package ? $package->id : null,
-                        ],
-                        [
-                            'sku'            => $sku,
-                            'item_code'      => $item_code,
-                            'quantity'       => $request->qty[$key],
-                            'item_out'       => $itemOut,
-                            'purchase_price' => $purchase_price,
-                            'unit_price'     => $unit_price,
-                        ]
-                    );
+                    // 3. Update existing row by ID, or create/updateOrCreate
+                    $existingItemId = $request->input("sale_item_id.$key");
+                    $itemPayload = [
+                        'sku'            => $sku,
+                        'item_code'      => $item_code,
+                        'quantity'       => $request->qty[$key],
+                        'item_out'       => $itemOut,
+                        'purchase_price' => $purchase_price,
+                        'unit_price'     => $unit_price,
+                        'product_id'     => $productId,
+                        'attributes'     => $attributes,
+                        'package_id'     => $package ? $package->id : null,
+                    ];
+
+                    if ($existingItemId && ($existingItem = SaleItem::where('sale_id', $sale->id)->find($existingItemId))) {
+                        $existingItem->update($itemPayload);
+                        $saleItem = $existingItem;
+                    } elseif ($product->isCombo()) {
+                        $saleItem = SaleItem::create(array_merge(['sale_id' => $sale->id], $itemPayload));
+                    } else {
+                        $saleItem = SaleItem::updateOrCreate(
+                            [
+                                'sale_id'    => $sale->id,
+                                'product_id' => $productId,
+                                'attributes' => $attributes,
+                                'package_id' => $package ? $package->id : null,
+                            ],
+                            [
+                                'sku'            => $sku,
+                                'item_code'      => $item_code,
+                                'quantity'       => $request->qty[$key],
+                                'item_out'       => $itemOut,
+                                'purchase_price' => $purchase_price,
+                                'unit_price'     => $unit_price,
+                            ]
+                        );
+                    }
+
+                    // 4. Sync combo child variant selections
+                    $comboChoices = $request->input("combo_attribute_choice.$rowIdentifier", []);
+                    if ($product->isCombo() && is_array($comboChoices) && !empty($comboChoices)) {
+                        $comboVariantMap = [];
+                        foreach ($comboChoices as $childId => $attrValues) {
+                            $idsArr = array_values(array_filter(is_array($attrValues) ? $attrValues : [$attrValues], 'is_numeric'));
+                            if (empty($idsArr)) continue;
+                            sort($idsArr);
+                            $attrJson = json_encode(array_map('strval', $idsArr), JSON_UNESCAPED_SLASHES);
+                            $childVariant = ProductAttribute::where('product_id', $childId)
+                                ->whereRaw('BINARY attribute_item_ids = ?', [$attrJson])
+                                ->first();
+                            $comboVariantMap[(int) $childId] = [
+                                'attributes'   => $childVariant ? $childVariant->attribute_item_ids : $attrJson,
+                                'variant_sku'  => $childVariant->variant_sku ?? null,
+                                'variant_code' => $childVariant->variant_code ?? null,
+                            ];
+                        }
+                        if (!empty($comboVariantMap)) {
+                            $saleItem->syncComboProducts($comboVariantMap);
+                        }
+                    }
 
                     $processedItems[] = $saleItem->id;
                 }
@@ -772,7 +876,11 @@ class SaleController extends Controller
 
     public function saleAjaxGetProducts(Request $request)
     {
-        $data = Product::with('get_package')->find($request->id);
+        $data = Product::with([
+            'get_package',
+            'get_combo_products.product.get_product_attributes',
+            'get_combo_products.product.parent.get_product_attributes',
+        ])->find($request->id);
         $attributes = ProductAttribute::where('product_id', $request->id)->first();
         $is_wholesale = (bool) $request->input('is_wholesale', false);
         return view('backEnd.sale.ajax_products', compact('data', 'attributes', 'is_wholesale'))->render();
