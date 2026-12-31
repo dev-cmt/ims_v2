@@ -12,6 +12,7 @@ use App\Models\ProductAttribute;
 use App\Models\ProductPackage;
 use App\Models\SaleItem;
 use App\Models\SaleTransaction;
+use App\Models\WholesalePayment;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -20,6 +21,7 @@ use Illuminate\Support\Str;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Http;
 use Maatwebsite\Excel\Facades\Excel;
 
@@ -943,6 +945,14 @@ class SaleController extends Controller
         return view('backEnd.sale.print.bulk_checklist', compact('data'))->render();
     }
 
+    public function bulkWholesalePrint(Request $request)
+    {
+        $data = Sale::with('get_store', 'get_courier', 'sale_items.get_product', 'wholesalePayments.paymentMethod')
+            ->where('is_wholesale', true)
+            ->find($request->all_ids);
+        return view('backEnd.sale.print.wholesale_invoice', compact('data'))->render();
+    }
+
     public function sendToCourierSalesIds(Request $request)
     {
         $salesIds = explode(',', $request->query('sales_ids'));
@@ -1443,5 +1453,75 @@ class SaleController extends Controller
 
         $data = $transaction->data;
         return view('backEnd.sale.transaction-details', compact('data', 'invoiceId', 'transaction'));
+    }
+
+    public function wholesalePaymentDetails($saleId)
+    {
+        $sale = Sale::where('is_wholesale', 1)->findOrFail($saleId);
+        $payments = WholesalePayment::with('paymentMethod')->where('sale_id', $sale->id)->orderBy('payment_date')->orderBy('id')->get();
+
+        return response()->json([
+            'sale' => [
+                'id' => $sale->id,
+                'invoice_no' => $sale->invoice_no,
+                'date' => $sale->date,
+                'customer_name' => $sale->customer_name,
+                'customer_phone' => $sale->customer_phone,
+                'total' => (float) $sale->total,
+                'paid' => (float) $sale->paid,
+                'due' => (float) $sale->due,
+            ],
+            'payments' => $payments->map(fn ($payment) => [
+                'date' => $payment->payment_date->format('d M, Y'),
+                'method' => optional($payment->paymentMethod)->name ?? 'Deleted method',
+                'transaction_id' => $payment->transaction_id ?: '—',
+                'amount' => (float) $payment->amount,
+            ]),
+            'methods' => DB::table('payment_methods')->where('status', 1)->orderBy('name')->get(['id', 'name']),
+        ]);
+    }
+
+    public function storeWholesalePayment(Request $request, $saleId)
+    {
+        $validated = $request->validate([
+            'payment_method_id' => ['required', 'exists:payment_methods,id'],
+            'amount' => ['required', 'numeric', 'gt:0'],
+            'transaction_id' => ['nullable', 'string', 'max:255'],
+            'note' => ['nullable', 'string', 'max:2000'],
+        ]);
+
+        DB::transaction(function () use ($saleId, $validated) {
+            $sale = Sale::where('is_wholesale', 1)->lockForUpdate()->findOrFail($saleId);
+            $amount = round((float) $validated['amount'], 2);
+            $due = round((float) $sale->due, 2);
+            if ($amount > $due) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'amount' => 'Payment cannot be greater than the current due amount.',
+                ]);
+            }
+
+            WholesalePayment::create([
+                'sale_id' => $sale->id,
+                'payment_method_id' => $validated['payment_method_id'],
+                'user_id' => Auth::id(),
+                'amount' => $amount,
+                'transaction_id' => $validated['transaction_id'] ?? null,
+                'payment_date' => now()->toDateString(),
+                'note' => $validated['note'] ?? null,
+            ]);
+
+            $sale->paid = round((float) $sale->paid + $amount, 2);
+            $sale->due = max(0, round((float) $sale->total - (float) $sale->paid, 2));
+            if (Schema::hasColumn('sales', 'payment_status')) {
+                $sale->payment_status = $sale->due <= 0 ? 1 : 2;
+            }
+            if (Schema::hasColumn('sales', 'is_paid')) {
+                $sale->is_paid = $sale->due <= 0 ? 1 : 0;
+            }
+            $sale->payment_method = DB::table('payment_methods')->where('id', $validated['payment_method_id'])->value('name');
+            $sale->save();
+        });
+
+        return response()->json(['message' => 'Payment recorded successfully.']);
     }
 }

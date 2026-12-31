@@ -633,6 +633,8 @@
                             id="bulk_print_btn">Bulk Print</a>
                         <a href="javascript:void(0);" type="button" class="btn btn-sm btn-warning"
                             id="checklist_print_btn">Checklist Print</a>
+                        <a href="javascript:void(0);" type="button" class="btn btn-sm btn-info"
+                            id="wholesale_print_btn">Wholesale Print</a>
                     </div>
                     <div class="d-flex align-items-center">
                         <form action="" method="get" class="d-flex align-items-center">
@@ -1049,13 +1051,22 @@
                                             <a class="dropdown-item {{ $item->status == 13 ? 'd-none' : '' }}"
                                                 href="{{ route('sale.status', [$item->id, 13]) }}">Exchange</a>
                                         </div>
-                                        @if ($item->is_paid == 1)
+                                        @if ($item->is_paid == 1 || ($item->is_wholesale && (float) $item->due <= 0 && (float) $item->total > 0))
                                             <br><span class="badge status btn-success">Paid</span>
+                                        @elseif ($item->is_wholesale && (float) $item->paid > 0 && (float) $item->due > 0)
+                                            <br><span class="badge status btn-warning text-dark">Partial</span>
                                         @else
                                             <br><span class="badge status btn-danger">Unpaid</span>
                                         @endif
                                         @if ($item->payment_method)
                                             <br><small>~{{ $item->payment_method }}</small>
+                                        @endif
+                                        @if ($item->is_wholesale && (float) $item->due > 0)
+                                            <br><button type="button" class="btn btn-sm btn-success mt-2 wholesale-payment-btn"
+                                                data-id="{{ $item->id }}" data-url="{{ route('sale.wholesale.payment.details', $item->id) }}"
+                                                data-submit-url="{{ route('sale.wholesale.payment.store', $item->id) }}">
+                                                <i class="ti ti-cash"></i> Add Payment
+                                            </button>
                                         @endif
                                         @if ($item->is_ai_agent == 1)
                                             <br><span class="badge bg-danger badge-sm">AI Agent</span>
@@ -1171,6 +1182,39 @@
                         <div class="spinner-border text-primary" role="status"></div>
                     </div>
                 </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal fade" id="wholesalePaymentModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title"><i class="ti ti-cash me-1"></i> Pay Due / Partial Payment</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <form id="wholesalePaymentForm">
+                    @csrf
+                    <div class="modal-body">
+                        <input type="hidden" id="wholesale-payment-url">
+                        <div class="row g-3 mb-3">
+                            <div class="col-md-6"><div class="border rounded p-3 h-100"><div class="fw-semibold text-success mb-2">Customer Details</div><div id="wholesale-payment-customer"></div></div></div>
+                            <div class="col-md-6"><div class="border rounded p-3 h-100"><div class="fw-semibold text-primary mb-2">Order Details</div><div id="wholesale-payment-order"></div></div></div>
+                        </div>
+                        <div class="mb-3">
+                            <div class="fw-semibold mb-2">Previous Payment History</div>
+                            <div class="table-responsive border rounded"><table class="table table-sm mb-0"><thead><tr><th>Date</th><th>Method</th><th>Trx ID</th><th class="text-end">Amount</th></tr></thead><tbody id="wholesale-payment-history"></tbody></table></div>
+                        </div>
+                        <div class="alert alert-danger d-flex justify-content-between"><span>Current Due Amount:</span><strong id="wholesale-current-due"></strong></div>
+                        <div class="mb-3"><label class="form-label">Payment Method <span class="text-danger">*</span></label><select class="form-select" name="payment_method_id" id="wholesale-payment-method" required></select><div class="text-danger small" data-error="payment_method_id"></div></div>
+                        <div class="mb-3"><label class="form-label">Transaction / Memo Number (optional)</label><input class="form-control" name="transaction_id" placeholder="Enter transaction or reference number"></div>
+                        <div class="mb-2 d-flex justify-content-between align-items-center"><label class="form-label mb-0">Paid Amount <span class="text-danger">*</span></label><button type="button" class="btn btn-sm btn-outline-success" id="wholesale-pay-full">Pay Full</button></div>
+                        <input type="number" min="0.01" step="0.01" class="form-control" name="amount" id="wholesale-payment-amount" required>
+                        <div class="text-danger small" data-error="amount"></div>
+                        <div class="d-flex justify-content-between mt-3"><strong>Remaining Due:</strong><strong class="text-success" id="wholesale-remaining-due"></strong></div>
+                    </div>
+                    <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button type="submit" class="btn btn-success" id="wholesale-payment-submit">Submit Payment</button></div>
+                </form>
             </div>
         </div>
     </div>
@@ -1367,6 +1411,32 @@
                 }
             });
 
+            $(document).on('click', '#wholesale_print_btn', function(e) {
+                var allVals = [];
+                $(".sub_chk:checked").each(function() {
+                    allVals.push($(this).attr('data-id'));
+                });
+
+                if (allVals.length <= 0) {
+                    alert("Please select row.");
+                } else {
+                    var CSRF_TOKEN = $('meta[name="csrf-token"]').attr('content');
+                    $.ajax({
+                        url: '{{ route('bulk.wholesale.print') }}',
+                        type: 'POST',
+                        data: {
+                            _token: CSRF_TOKEN,
+                            all_ids: allVals
+                        },
+                        success: function(data) {
+                            newWin = window.open("");
+                            newWin.document.write(data);
+                            newWin.document.close();
+                        }
+                    });
+                }
+            });
+
             //paginate
             $('#paginate').on('blur', function() {
                 $('#paginate_form').submit();
@@ -1498,6 +1568,64 @@
                 $('#product_ids').val(selected ? selected.join(',') : '');
             });
         });
+    </script>
+    <script>
+        let wholesaleCurrentDue = 0;
+        const wholesaleCurrency = @json($currency ?? '৳');
+        const wholesaleMoney = amount => wholesaleCurrency + ' ' + Number(amount || 0).toLocaleString('en-BD', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+
+        $(document).on('click', '.wholesale-payment-btn', function () {
+            const button = $(this);
+            $('#wholesale-payment-url').val(button.data('submit-url'));
+            $('#wholesalePaymentForm')[0].reset();
+            $('[data-error]').text('');
+            $('#wholesale-payment-history').html('<tr><td colspan="4" class="text-center text-muted">Loading...</td></tr>');
+            bootstrap.Modal.getOrCreateInstance(document.getElementById('wholesalePaymentModal')).show();
+            $.get(button.data('url')).done(function (data) {
+                const sale = data.sale;
+                wholesaleCurrentDue = Number(sale.due || 0);
+                $('#wholesale-payment-customer').html('<div>Name: ' + $('<div>').text(sale.customer_name || '—').html() + '</div><div>Phone: ' + $('<div>').text(sale.customer_phone || '—').html() + '</div>');
+                $('#wholesale-payment-order').html('<div>Invoice: ' + $('<div>').text(sale.invoice_no || '—').html() + '</div><div>Date: ' + $('<div>').text(sale.date || '—').html() + '</div><div>Total / Paid: ' + wholesaleMoney(sale.total) + ' / ' + wholesaleMoney(sale.paid) + '</div>');
+                $('#wholesale-current-due').text(wholesaleMoney(wholesaleCurrentDue));
+                $('#wholesale-payment-amount').attr('max', wholesaleCurrentDue).val(wholesaleCurrentDue.toFixed(2));
+                $('#wholesale-remaining-due').text(wholesaleMoney(0));
+                $('#wholesale-payment-method').html('<option value="">-- Select Payment Method --</option>' + data.methods.map(method => '<option value="' + method.id + '">' + $('<div>').text(method.name).html() + '</option>').join(''));
+                if (data.payments.length) {
+                    $('#wholesale-payment-history').html(data.payments.map(payment => '<tr><td>' + $('<div>').text(payment.date).html() + '</td><td>' + $('<div>').text(payment.method).html() + '</td><td>' + $('<div>').text(payment.transaction_id).html() + '</td><td class="text-end">' + wholesaleMoney(payment.amount) + '</td></tr>').join(''));
+                } else {
+                    $('#wholesale-payment-history').html('<tr><td colspan="4" class="text-center text-muted py-3">No payment history found.</td></tr>');
+                }
+            }).fail(function () {
+                $('#wholesale-payment-history').html('<tr><td colspan="4" class="text-danger text-center">Could not load payment details.</td></tr>');
+            });
+        });
+
+        $('#wholesale-pay-full').on('click', function () { $('#wholesale-payment-amount').val(wholesaleCurrentDue.toFixed(2)).trigger('input'); });
+        $('#wholesale-payment-amount').on('input', function () {
+            const remaining = Math.max(0, wholesaleCurrentDue - Number(this.value || 0));
+            $('#wholesale-remaining-due').text(wholesaleMoney(remaining));
+        });
+        $('#wholesalePaymentForm').on('submit', function (event) {
+            event.preventDefault();
+            $('[data-error]').text('');
+            const submitUrl = $('#wholesale-payment-url').val();
+            if (!submitUrl) {
+                toastr.error('Payment URL is missing. Please reopen the payment modal.');
+                return;
+            }
+            const submit = $('#wholesale-payment-submit').prop('disabled', true);
+            $.ajax({url: submitUrl, method: 'POST', data: $(this).serialize()})
+                .done(function (response) { toastr.success(response.message); window.location.reload(); })
+                .fail(function (xhr) {
+                    if (xhr.status === 422 && xhr.responseJSON && xhr.responseJSON.errors) {
+                        Object.keys(xhr.responseJSON.errors).forEach(key => $('[data-error="' + key + '"]').text(xhr.responseJSON.errors[key][0]));
+                    } else if (xhr.responseJSON && xhr.responseJSON.message) {
+                        toastr.error(xhr.responseJSON.message);
+                    } else { toastr.error('Could not save payment. Please try again.'); }
+                })
+                .always(function () { submit.prop('disabled', false); });
+        });
+
     </script>
     <script>
         $(document).on('click', '.show-transactions', function () {

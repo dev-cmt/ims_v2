@@ -187,10 +187,19 @@
                min="{{ $minWholesaleQty > 1 && !empty($is_wholesale) ? $minWholesaleQty : 1 }}"
                data-min-ws-qty="{{ $minWholesaleQty }}"
                style="width:70px; border: 1px solid #ddd;">
-        <input type="hidden" name="price[]" class="price" value="{{ number_format($price, 2, '.', '') }}">
     </td>
 
-    <td class="unit_price">{{ number_format($price, 2, '.', '') }}</td>
+    <td class="unit_price">
+        @if(!empty($is_wholesale))
+            <input type="number" step="0.01" min="0" name="price[]"
+                   class="form-control price unit_price_input auto-select-number"
+                   value="{{ number_format($price, 2, '.', '') }}"
+                   style="width:100px; border: 1px solid #ddd;">
+        @else
+            <span class="unit_price_text">{{ number_format($price, 2, '.', '') }}</span>
+            <input type="hidden" name="price[]" class="price" value="{{ number_format($price, 2, '.', '') }}">
+        @endif
+    </td>
     <td class="total_price">{{ number_format($price * ($minWholesaleQty > 1 && !empty($is_wholesale) ? $minWholesaleQty : 1), 2, '.', '') }}</td>
 
     <td>

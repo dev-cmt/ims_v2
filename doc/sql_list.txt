@@ -4,6 +4,31 @@
 ALTER TABLE products
 ADD COLUMN is_combo_show TINYINT(1) DEFAULT 0 AFTER combo_products;
 
+CREATE TABLE `wholesale_payments` (
+    `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `sale_id` BIGINT UNSIGNED NOT NULL,
+    `payment_method_id` BIGINT UNSIGNED NOT NULL,
+    `user_id` BIGINT UNSIGNED NULL,
+    `amount` DECIMAL(12, 2) NOT NULL,
+    `transaction_id` VARCHAR(255) NULL,
+    `payment_date` DATE NOT NULL,
+    `note` TEXT NULL,
+    `created_at` TIMESTAMP NULL DEFAULT NULL,
+    `updated_at` TIMESTAMP NULL DEFAULT NULL,
+
+    PRIMARY KEY (`id`),
+    INDEX `wholesale_payments_sale_id_payment_date_index` (`sale_id`, `payment_date`),
+
+    CONSTRAINT `wholesale_payments_sale_id_foreign`
+        FOREIGN KEY (`sale_id`) REFERENCES `sales` (`id`)
+        ON DELETE CASCADE,
+    CONSTRAINT `wholesale_payments_payment_method_id_foreign`
+        FOREIGN KEY (`payment_method_id`) REFERENCES `payment_methods` (`id`)
+        ON DELETE RESTRICT,
+    CONSTRAINT `wholesale_payments_user_id_foreign`
+        FOREIGN KEY (`user_id`) REFERENCES `users` (`id`)
+        ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 -- =================================
 -- 10-09-26
 -- =================================

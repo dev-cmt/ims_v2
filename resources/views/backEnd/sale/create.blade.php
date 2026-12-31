@@ -499,10 +499,19 @@
                 checkProductRows();
             });
 
+            // ── Unit Price Change (Wholesale editable) ───────────────────
+            $(document).on('input keyup change', '.unit_price_input', function () {
+                let row = $(this).closest('tr');
+                let price = parseFloat($(this).val()) || 0;
+                let qty = parseInt(row.find('.qty').val()) || 0;
+                row.find('.total_price').text((price * qty).toFixed(2));
+                finalCalc();
+            });
+
             // ── Qty Change: validate min wholesale qty ───────────────────
             $(document).on('input keyup change', '.qty', function () {
                 let row = $(this).closest('tr');
-                let price = parseFloat(row.find('.price').val()) || parseFloat(row.find('.unit_price').text()) || 0;
+                let price = parseFloat(row.find('.price').val()) || parseFloat(row.find('.unit_price_text').text()) || parseFloat(row.find('.unit_price').text()) || 0;
                 let qty = parseInt($(this).val()) || 0;
 
                 // Wholesale qty validation
@@ -545,7 +554,7 @@
 
                 const pkgPrice = parseFloat($select.find('option:selected').data('price')) || parseFloat($row.data('main-price')) || 0;
                 $row.find('.price').val(pkgPrice.toFixed(2));
-                $row.find('.unit_price').text(pkgPrice.toFixed(2));
+                $row.find('.unit_price_text').text(pkgPrice.toFixed(2));
                 $row.find('.total_price').text((pkgPrice * qty).toFixed(2));
                 finalCalc();
             });
@@ -584,7 +593,7 @@
                     if (price) {
                         const p = parseFloat(price) || 0;
                         $row.find('.price').val(p.toFixed(2));
-                        $row.find('.unit_price').text(p.toFixed(2));
+                        $row.find('.unit_price_text').text(p.toFixed(2));
                         $row.find('.total_price').text((p * qty).toFixed(2));
                         finalCalc();
                     } else {
@@ -592,7 +601,7 @@
                             ? parseFloat($row.data('wholesale-price'))
                             : parseFloat($row.data('main-price')) || 0;
                         $row.find('.price').val(mainPrice.toFixed(2));
-                        $row.find('.unit_price').text(mainPrice.toFixed(2));
+                        $row.find('.unit_price_text').text(mainPrice.toFixed(2));
                         $row.find('.total_price').text((mainPrice * qty).toFixed(2));
                         finalCalc();
                     }
@@ -601,7 +610,7 @@
                         ? parseFloat($row.data('wholesale-price'))
                         : parseFloat($row.data('main-price')) || 0;
                     $row.find('.price').val(mainPrice.toFixed(2));
-                    $row.find('.unit_price').text(mainPrice.toFixed(2));
+                    $row.find('.unit_price_text').text(mainPrice.toFixed(2));
                     $row.find('.total_price').text((mainPrice * qty).toFixed(2));
                     finalCalc();
                 });

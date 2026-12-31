@@ -288,6 +288,9 @@ Route::group(['middleware' => 'auth'], function () {
     Route::post('/sale/print', [Admin\SaleController::class, 'singleInvoicePrint'])->name('single.invoice.print');
     Route::post('/sale/bulk_print', [Admin\SaleController::class, 'bulkInvoicePrint'])->name('bulk.invoice.print');
     Route::post('/sale/bulk_checklist_print', [Admin\SaleController::class, 'bulkChecklistPrint'])->name('bulk.checklist.print');
+    Route::post('/sale/bulk_wholesale_print', [Admin\SaleController::class, 'bulkWholesalePrint'])->name('bulk.wholesale.print');
+    Route::get('/sale/{id}/wholesale-payment', [Admin\SaleController::class, 'wholesalePaymentDetails'])->name('sale.wholesale.payment.details');
+    Route::post('/sale/{id}/wholesale-payment', [Admin\SaleController::class, 'storeWholesalePayment'])->name('sale.wholesale.payment.store');
 
     Route::get('/sales/send-to-courier', [Admin\SaleController::class, 'sendToCourierSalesIds'])->name('sale-ids.send.to.courier');
     Route::get('/get/pathao/city-zone', [Admin\SaleController::class, 'getPathaoCityZone'])->name('get.pathao.city-zone');

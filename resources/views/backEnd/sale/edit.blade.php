@@ -291,9 +291,18 @@
                                                                 data-min-ws-qty="{{ $product->min_wholesale_qty ?? 1 }}"
                                                                 type="number"
                                                                 class="form-control qty auto-select-number" name="qty[]" value="{{ $sale_item->quantity ?? 1 }}">
-                                                            <input type="hidden" name="price[]" class="price" value="{{ number_format($price, 2, '.', '') }}">
                                                         </td>
-                                                        <td class="unit_price">{{ number_format($price, 2, '.', '') }}</td>
+                                                        <td class="unit_price">
+                                                            @if(!empty($sale->is_wholesale))
+                                                                <input type="number" step="0.01" min="0" name="price[]"
+                                                                    class="form-control price unit_price_input auto-select-number"
+                                                                    value="{{ number_format($price, 2, '.', '') }}"
+                                                                    style="width:100px; border: 1px solid #ddd;">
+                                                            @else
+                                                                <span class="unit_price_text">{{ number_format($price, 2, '.', '') }}</span>
+                                                                <input type="hidden" name="price[]" class="price" value="{{ number_format($price, 2, '.', '') }}">
+                                                            @endif
+                                                        </td>
                                                         <td class="total_price">{{ number_format($price * ($sale_item->quantity ?? 1), 2, '.', '') }}</td>
                                                         <td>
                                                             <i class="ti ti-trash icon remove_btn text-danger" style="cursor:pointer"></i>
@@ -757,10 +766,19 @@
                 checkProductRows();
             });
 
+            // ── Unit Price Change (Wholesale editable) ───────────────────
+            $(document).on('input keyup change', '.unit_price_input', function () {
+                let row = $(this).closest('tr');
+                let price = parseFloat($(this).val()) || 0;
+                let qty = parseInt(row.find('.qty').val()) || 0;
+                row.find('.total_price').text((price * qty).toFixed(2));
+                finalCalc();
+            });
+
             // ── Qty Change: validate min wholesale qty ───────────────────
             $(document).on('input keyup change', '.qty', function () {
                 let row = $(this).closest('tr');
-                let price = parseFloat(row.find('.price').val()) || parseFloat(row.find('.unit_price').text()) || 0;
+                let price = parseFloat(row.find('.price').val()) || parseFloat(row.find('.unit_price_text').text()) || parseFloat(row.find('.unit_price').text()) || 0;
                 let qty = parseInt($(this).val()) || 0;
 
                 if (isWholesale) {
@@ -802,7 +820,7 @@
 
                 const pkgPrice = parseFloat($select.find('option:selected').data('price')) || parseFloat($row.data('main-price')) || 0;
                 $row.find('.price').val(pkgPrice.toFixed(2));
-                $row.find('.unit_price').text(pkgPrice.toFixed(2));
+                $row.find('.unit_price_text').text(pkgPrice.toFixed(2));
                 $row.find('.total_price').text((pkgPrice * qty).toFixed(2));
                 finalCalc();
             });
@@ -840,7 +858,7 @@
                     if (price) {
                         const p = parseFloat(price) || 0;
                         $row.find('.price').val(p.toFixed(2));
-                        $row.find('.unit_price').text(p.toFixed(2));
+                        $row.find('.unit_price_text').text(p.toFixed(2));
                         $row.find('.total_price').text((p * qty).toFixed(2));
                         finalCalc();
                     } else {
@@ -848,7 +866,7 @@
                             ? parseFloat($row.data('wholesale-price'))
                             : parseFloat($row.data('main-price')) || 0;
                         $row.find('.price').val(mainPrice.toFixed(2));
-                        $row.find('.unit_price').text(mainPrice.toFixed(2));
+                        $row.find('.unit_price_text').text(mainPrice.toFixed(2));
                         $row.find('.total_price').text((mainPrice * qty).toFixed(2));
                         finalCalc();
                     }
@@ -857,7 +875,7 @@
                         ? parseFloat($row.data('wholesale-price'))
                         : parseFloat($row.data('main-price')) || 0;
                     $row.find('.price').val(mainPrice.toFixed(2));
-                    $row.find('.unit_price').text(mainPrice.toFixed(2));
+                    $row.find('.unit_price_text').text(mainPrice.toFixed(2));
                     $row.find('.total_price').text((mainPrice * qty).toFixed(2));
                     finalCalc();
                 });

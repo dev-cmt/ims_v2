@@ -160,6 +160,14 @@ class Sale extends Model
         return $this->hasMany(SaleItem::class, 'sale_id', 'id')->with('get_product');
     }
 
+    public function wholesalePayments()
+    {
+        return $this->hasMany(WholesalePayment::class, 'sale_id', 'id')
+            ->with('paymentMethod')
+            ->orderBy('payment_date')
+            ->orderBy('id');
+    }
+
     public function get_profit()
     {
         $profit = 0;
