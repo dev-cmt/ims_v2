@@ -139,6 +139,18 @@ class ProductController extends Controller
         ]);
     }
 
+    public function toggleComboShow(Request $request, $id)
+    {
+        $product = Product::findOrFail($id);
+        $product->is_combo_show = $request->boolean('is_combo_show');
+        $product->save();
+
+        return response()->json([
+            'success' => true,
+            'is_combo_show' => (bool) $product->is_combo_show,
+        ]);
+    }
+
     public function store(Request $request)
     {
         $hasPackage = $request->boolean('has_package');

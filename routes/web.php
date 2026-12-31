@@ -218,6 +218,7 @@ Route::group(['middleware' => 'auth'], function () {
     Route::get('/product/edit/{id}', [Admin\ProductController::class, 'edit'])->name('product.edit');
     Route::get('/product/{id}/delete', [Admin\ProductController::class, 'delete'])->name('product.delete');
     Route::post('/product/{id}/free-shipping', [Admin\ProductController::class, 'toggleFreeShipping'])->name('product.free_shipping.toggle');
+    Route::post('/product/{id}/combo-show', [Admin\ProductController::class, 'toggleComboShow'])->name('product.is_combo_show.toggle');
     Route::post('/product/ajax-get-attributes', [Admin\ProductController::class, 'ajaxGetAttributes'])->name('admin.product.ajax.get.attributes');
     Route::post('/product/ajax-get-combined-attributes', [Admin\ProductController::class, 'ajaxGetCombinedAttributes'])->name('admin.product.ajax.get.combined.attributes');
     Route::post('/product/upload-description-image', [Admin\ProductController::class, 'uploadDescriptionImage'])->name('admin.product.upload_description_image');

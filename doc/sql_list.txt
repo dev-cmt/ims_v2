@@ -1,4 +1,10 @@
 -- =================================
+-- 31-12-26
+-- =================================
+ALTER TABLE products
+ADD COLUMN is_combo_show TINYINT(1) DEFAULT 0 AFTER combo_products;
+
+-- =================================
 -- 10-09-26
 -- =================================
 ALTER TABLE `products`

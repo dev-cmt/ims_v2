@@ -40,6 +40,7 @@ class Product extends Model
         'total_stock',
         'stock_out',
         'combo_products',
+        'is_combo_show',
         'delivery_text',
         'product_tag',
         'position',
@@ -56,6 +57,7 @@ class Product extends Model
         'position'         => 'integer',
         'free_shipping'    => 'boolean',
         'related_products' => 'array',
+        'is_combo_show'    => 'boolean',
     ];
 
     protected static function booted(): void

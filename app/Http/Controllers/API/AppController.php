@@ -27,7 +27,7 @@ class AppController extends Controller
      * true  => Returns full absolute URL (e.g., "http://domain.com/uploads/products/xyz.webp")
      * false => Returns only database relative file path (e.g., "uploads/products/xyz.webp")
      */
-    protected bool $useFullImageUrl = false;
+    protected bool $useFullImageUrl = true;
 
     /**
      * Format image path according to $useFullImageUrl setting.
@@ -166,7 +166,7 @@ class AppController extends Controller
             'id', 'parent_id', 'category_ids', 'store_ids', 'name', 'slug', 'sku',
             'image', 'thumbnail', 'hover_image', 'image_gallery', 'has_variant', 'has_package', 'choice_attributes',
             'regular_price', 'sale_price', 'alert_quantity', 'total_stock',
-            'combo_products', 'delivery_text', 'product_tag', 'position', 'free_shipping', 'related_products', 'status'
+            'combo_products', 'is_combo_show', 'delivery_text', 'product_tag', 'position', 'free_shipping', 'related_products', 'status'
         )->orderBy('position', 'desc')->orderBy('id', 'desc')->get();
 
         // Batch load purchase items to calculate stock flow efficiently

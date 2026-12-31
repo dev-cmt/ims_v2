@@ -7,16 +7,17 @@
 @section('css')
     <link rel="stylesheet" href="{{asset('backEnd/assets/vendor/summernote/css/summernote-bs4.css')}}">
     <style>
-        .free-shipping-toggle { width: 2.5rem; height: 1.25rem; cursor: pointer; }
+        .free-shipping-toggle, .combo-show-toggle { width: 2.5rem; height: 1.25rem; cursor: pointer; }
     </style>
 @endsection
 
 @section('js')
 <script>
     document.addEventListener('change', function (e) {
-        var toggle = e.target.closest('.free-shipping-toggle');
+        var toggle = e.target.closest('.free-shipping-toggle, .combo-show-toggle');
         if (!toggle) return;
 
+        var field = toggle.dataset.field;
         var checked = toggle.checked;
         toggle.disabled = true;
         fetch(toggle.dataset.url, {
@@ -26,15 +27,15 @@
                 'Accept': 'application/json',
                 'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content')
             },
-            body: JSON.stringify({ free_shipping: checked ? 1 : 0 })
+            body: JSON.stringify({ [field]: checked ? 1 : 0 })
         }).then(function (response) {
             if (!response.ok) throw new Error('Unable to update free shipping');
             return response.json();
         }).then(function (data) {
-            toggle.checked = data.free_shipping;
+            toggle.checked = data[field];
         }).catch(function () {
             toggle.checked = !checked;
-            alert('Free shipping update failed.');
+            alert((field === 'is_combo_show' ? 'Combo visibility' : 'Free shipping') + ' update failed.');
         }).finally(function () {
             toggle.disabled = false;
         });
@@ -64,6 +65,7 @@
                     <th>Price</th>
                     <th>Sale Price</th>
                     <th>Free Shipping</th>
+                    <th>Show Combo</th>
                     <th>Status</th>
                     <th>Actions</th>
                 </tr>
@@ -101,9 +103,17 @@
                             <td>{{ $settings->currency_sign }} {{$item->sale_price}}</td>
                             <td class="text-center">
                                 <input type="checkbox" class="form-check-input free-shipping-toggle"
+                                       data-field="free_shipping"
                                        data-url="{{ route('product.free_shipping.toggle', $item->id) }}"
                                        {{ $item->free_shipping ? 'checked' : '' }}
                                        aria-label="Toggle free shipping for {{ $item->name }}">
+                            </td>
+                            <td class="text-center">
+                                <input type="checkbox" class="form-check-input combo-show-toggle"
+                                       data-field="is_combo_show"
+                                       data-url="{{ route('product.is_combo_show.toggle', $item->id) }}"
+                                       {{ $item->is_combo_show ? 'checked' : '' }}
+                                       aria-label="Toggle combo visibility for {{ $item->name }}">
                             </td>
                             <td>
                                 @if($item->status == 1)
@@ -122,7 +132,7 @@
                     @endforeach
                 @else
                     <tr>
-                        <td colspan="11" class="text-center text-danger font-weight-bold">No Data Found!</td>
+                        <td colspan="12" class="text-center text-danger font-weight-bold">No Data Found!</td>
                     </tr>
                 @endif
                 </tbody>
